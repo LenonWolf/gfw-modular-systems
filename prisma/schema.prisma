@@ -1,18 +1,75 @@
-// Generador de cliente Prisma
 generator client {
   provider = "prisma-client-js"
 }
 
-// Configuración de la base de datos
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
-// Tabla de pruebas
-model PruebaConexion {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  mensaje   String
-  creadoEn  DateTime @default(now())
+model Empresa {
+  idEmp         String          @id @default(uuid()) @db.Uuid
+  razonSocial   String
+  correoEmp     String          @unique
+  rfc           String?
+  giro          String?
+  estadoEmp     String?
+  municipioEmp  String?
+  logo          String?
+  estatusEmp    String?
+  fechaRegistro DateTime        @default(now())
+
+  administradores Administrador[]
+  bitacoras       Bitacora[]
+  visitantes      Visitante[]
+  mapas           Mapa[]
+}
+
+model Administrador {
+  idAdmin          String     @id @default(uuid()) @db.Uuid
+  idEmp            String     @db.Uuid
+  empresa          Empresa    @relation(fields: [idEmp], references: [idEmp], onDelete: Cascade)
+  nombreAdmin      String
+  contraseniaAdmin String
+  correoAdmin      String     @unique
+  rolAdmin         String?
+  esEncargado      Boolean    @default(false)
+  secretoMFA       String?
+
+  bitacoras        Bitacora[]
+}
+
+model Bitacora {
+  idBit           String        @id @default(uuid()) @db.Uuid
+  idEmp           String        @db.Uuid
+  empresa         Empresa       @relation(fields: [idEmp], references: [idEmp], onDelete: Cascade)
+  idAdmin         String        @db.Uuid
+  administrador   Administrador @relation(fields: [idAdmin], references: [idAdmin], onDelete: Cascade)
+  historialBit    String?
+  accionBit       String
+  fechaBit        DateTime      @default(now())
+  entidadAfectada String?
+}
+
+model Visitante {
+  idVisit          String  @id @default(uuid()) @db.Uuid
+  idEmp            String  @db.Uuid
+  empresa          Empresa @relation(fields: [idEmp], references: [idEmp], onDelete: Cascade)
+  nombreVisit      String
+  contraseniaVisit String
+  correoVisit      String  @unique
+  activo           Boolean @default(true)
+}
+
+model Mapa {
+  idMapa      String  @id @default(uuid()) @db.Uuid
+  idEmp       String  @db.Uuid
+  empresa     Empresa @relation(fields: [idEmp], references: [idEmp], onDelete: Cascade)
+  imagenMapa  String
+  nombreArea  String
+  tipoFigura  String
+  colorFigura String?
+  coordenadas String
+  infoArea    String?
 }
