@@ -40,3 +40,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local OpenSpec configuration and skills
+/openspec/
+/.agents/skills/openspec-*/
+/.codex/skills/openspec-*/
+/.agents/skills/.openspec-target
+
+# Local browser test artifacts
+/test-results/
+/playwright-report/

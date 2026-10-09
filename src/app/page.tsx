@@ -1,69 +1,112 @@
-import Image from "next/image";
-
+import Link from "next/link";
+import { Brand, Icon, Terrain } from "@/components/onboarding/visuals";
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+    <div className="welcome">
+      <header className="site-header">
+        <Brand />
+        <nav aria-label="Navegación principal">
+          <Link className="header-login" href="/log-in">
+            Iniciar sesión
+          </Link>
+          <Link className="button button-small" href="/sign-up">
+            Registrar empresa <Icon name="arrow" />
+          </Link>
+        </nav>
+      </header>
+      <main id="main-content">
+        <section className="hero">
+          <div className="hero-copy reveal">
+            <span className="eyebrow">
+              <span className="status-dot" /> CONECTA. VISUALIZA. EVOLUCIONA.
+            </span>
+            <h1>
+              Tu empresa,
+              <br />
+              con una visión
+              <br />
+              <em>más amplia.</em>
+            </h1>
+            <p className="hero-description">
+              Gestiona tu empresa y explora tu información geográfica. Una
+              plataforma modular para darle una nueva perspectiva a tu
+              organización.
+            </p>
+            <div className="hero-actions">
+              <Link href="/sign-up" className="button">
+                Registrar empresa <Icon name="arrow" />
+              </Link>
+              <Link href="/log-in" className="secondary-link">
+                Iniciar sesión <span aria-hidden="true">↗</span>
+              </Link>
+            </div>
+            <div className="hero-note">
+              <Icon name="shield" />
+              <span>Seguridad por diseño. Desde el origen.</span>
+            </div>
+          </div>
+          <div className="hero-art reveal">
+            <div className="map-topline">
+              <span>
+                <span className="status-dot" /> PERSPECTIVA TERRITORIAL
+              </span>
+              <Icon name="layers" />
+            </div>
+            <Terrain />
+            <div className="map-label map-label-one">
+              <Icon name="pin" />
+              <span>
+                Información que
+                <br />
+                <strong>encuentra su lugar.</strong>
+              </span>
+            </div>
+            <div className="map-caption">
+              <span>EL CONTEXTO CAMBIA TODO.</span>
+              <span>01 — 03</span>
+            </div>
+          </div>
+        </section>
+        <section className="pillars" aria-label="Nuestra plataforma">
+          <div className="pillar-intro">
+            <span className="eyebrow">UNA BASE. MÁS POSIBILIDADES.</span>
+            <h2>
+              Todo empieza
+              <br />
+              con una conexión.
+            </h2>
+          </div>
+          <article>
+            <span className="pillar-number">01 /</span>
+            <Icon name="layers" />
+            <h3>Una estructura modular</h3>
+            <p>
+              Un punto de partida organizado para los procesos de tu empresa.
+            </p>
+          </article>
+          <article>
+            <span className="pillar-number">02 /</span>
+            <Icon name="pin" />
+            <h3>Perspectiva geográfica</h3>
+            <p>El territorio como contexto para explorar tu información.</p>
+          </article>
+          <article>
+            <span className="pillar-number">03 /</span>
+            <Icon name="shield" />
+            <h3>Seguridad desde la base</h3>
+            <p>
+              Un enfoque de diseño que pone el cuidado de los datos primero.
+            </p>
+          </article>
+        </section>
       </main>
+      <footer className="site-footer">
+        <span>© 2026 GFW Modular Systems</span>
+        <span>TECNOLOGÍA CON PERSPECTIVA.</span>
+        <span>
+          Morelia, México <span aria-hidden="true">↗</span>
+        </span>
+      </footer>
     </div>
   );
 }
