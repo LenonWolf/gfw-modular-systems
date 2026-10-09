@@ -10,10 +10,14 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@fortawesome/react-fontawesome": "^3.5.0",
     "@prisma/client": "5.22.0",
+    "konva": "^10.7.1",
     "next": "16.4.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "react-icons": "^5.7.0",
+    "react-konva": "^19.3.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
