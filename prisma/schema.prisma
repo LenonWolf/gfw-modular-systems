@@ -1,9 +1,18 @@
+// Generador de cliente Prisma
 generator client {
   provider = "prisma-client-js"
 }
 
+// Configuración de la base de datos
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
+}
+
+// Tabla de pruebas
+model PruebaConexion {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mensaje   String
+  creadoEn  DateTime @default(now())
 }
