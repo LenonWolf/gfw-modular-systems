@@ -50,7 +50,7 @@ export const POST = conManejoErrores(async (req) => {
                 giro: datos.giro,
                 estadoEmp: datos.estadoEmp,
                 municipioEmp: datos.municipioEmp,
-                estatusEmp: "ACTIVA",
+                estatusEmp: "ACTIVO",
             },
             select: {idEmp: true}
         });
@@ -62,7 +62,7 @@ export const POST = conManejoErrores(async (req) => {
                 nombreAdmin: datos.nombreAdmin,
                 correoAdmin: datos.correoAdmin,
                 contraseniaAdmin: contraseniaHash,
-                rolAdmin: "ADMIN",
+                rolAdmin: "ADMIN_EMPRESA",
                 esEncargado: true,
             },
             select: {idAdmin: true}

@@ -88,7 +88,7 @@ export const authOptions: NextAuthOptions = {
         }
 
         // Empresa suspendida (RF10): se niega el acceso
-        if (admin.empresa.estatusEmp === "SUSPENDIDA") return null;
+        if (admin.empresa.estatusEmp === "SUSPENDIDO") return null;
 
         // TODO Paso 8: validar aquí el código TOTP si el admin tiene MFA
 
