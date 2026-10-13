@@ -1,0 +1,137 @@
+import type { NextAuthOptions } from "next-auth";
+import CredentialsProvider from "next-auth/providers/credentials";
+import prisma from "./prisma";
+import { loginSchema } from "./validators/auth";
+import { verifyPassword, verifyPasswordDummy } from "./password";
+import { registrarBitacora } from "./audit";
+
+const MAX_INTENTOS = 5; // RS-01
+const BLOQUEO_MS = 15 * 60 * 1000; // 15 minutos
+
+// SEC-AUTH-05: falla segura si el secreto falta o es débil
+const secret = process.env.NEXTAUTH_SECRET;
+if (!secret || secret.length < 32) {
+  throw new Error("NEXTAUTH_SECRET no está configurado o es demasiado corto");
+}
+
+export const authOptions: NextAuthOptions = {
+  secret,
+  session: { strategy: "jwt", maxAge: 60 * 60 * 8 }, // 8 horas
+  useSecureCookies: process.env.NODE_ENV === "production", // Secure
+  pages: { signIn: "/login", error: "/login" },
+
+  providers: [
+    CredentialsProvider({
+      name: "Credenciales",
+      credentials: {
+        correoAdmin: { type: "email" },
+        contraseniaAdmin: { type: "password" },
+      },
+
+      // Siempre `return null` al fallar: nunca revelar el motivo.
+      async authorize(credentials) {
+        const parsed = loginSchema.safeParse({
+          correoAdmin: credentials?.correoAdmin,
+          contraseniaAdmin: credentials?.contraseniaAdmin,
+        });
+        if (!parsed.success) return null;
+        const { correoAdmin, contraseniaAdmin } = parsed.data;
+
+        const admin = await prisma.administrador.findUnique({
+          where: { correoAdmin },
+          include: { empresa: { select: { estatusEmp: true } } },
+        });
+
+        // Usuario inexistente: se compara contra un hash falso para que
+        // tarde lo mismo que uno real.
+        if (!admin) {
+          await verifyPasswordDummy(contraseniaAdmin);
+          return null;
+        }
+
+        const ahora = new Date();
+
+        // Cuenta bloqueada: mismo tiempo y misma respuesta
+        if (admin.bloqueadoHasta && admin.bloqueadoHasta > ahora) {
+          await verifyPasswordDummy(contraseniaAdmin);
+          return null;
+        }
+
+        const valida = await verifyPassword(
+          contraseniaAdmin,
+          admin.contraseniaAdmin,
+        );
+
+        if (!valida) {
+          // Si venía de un bloqueo ya vencido, el conteo empieza de cero
+          const base = admin.bloqueadoHasta ? 0 : admin.intentosFallidos;
+          const intentos = base + 1;
+          const bloquear = intentos >= MAX_INTENTOS;
+
+          await prisma.administrador.update({
+            where: { idAdmin: admin.idAdmin },
+            data: {
+              intentosFallidos: bloquear ? 0 : intentos,
+              bloqueadoHasta: bloquear
+                ? new Date(ahora.getTime() + BLOQUEO_MS)
+                : null,
+            },
+          });
+
+          await registrarBitacora({
+            idEmp: admin.idEmp,
+            idAdmin: admin.idAdmin,
+            accion: bloquear ? "LOGIN_BLOQUEO" : "LOGIN_FALLIDO",
+            entidad: "Administrador",
+          });
+          return null;
+        }
+
+        // Empresa suspendida (RF10): se niega el acceso
+        if (admin.empresa.estatusEmp === "SUSPENDIDA") return null;
+
+        // TODO Paso 8: validar aquí el código TOTP si el admin tiene MFA
+
+        await prisma.administrador.update({
+          where: { idAdmin: admin.idAdmin },
+          data: { intentosFallidos: 0, bloqueadoHasta: null },
+        });
+
+        await registrarBitacora({
+          idEmp: admin.idEmp,
+          idAdmin: admin.idAdmin,
+          accion: "LOGIN_OK",
+          entidad: "Administrador",
+        });
+
+        return {
+          id: admin.idAdmin,
+          name: admin.nombreAdmin,
+          email: admin.correoAdmin,
+          rol: admin.rolAdmin,
+          idEmp: admin.idEmp,
+        };
+      },
+    }),
+  ],
+
+  callbacks: {
+    // Lo que va dentro del JWT (solo al iniciar sesión viene `user`)
+    async jwt({ token, user }) {
+      if (user) {
+        token.idAdmin = user.id;
+        token.rol = user.rol;
+        token.idEmp = user.idEmp;
+      }
+      return token;
+    },
+
+    // Lo que ve el cliente en la sesión
+    async session({ session, token }) {
+      session.user.idAdmin = token.idAdmin;
+      session.user.rol = token.rol;
+      session.user.idEmp = token.idEmp;
+      return session;
+    },
+  },
+};
