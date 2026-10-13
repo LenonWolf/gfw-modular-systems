@@ -8,6 +8,18 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+enum EstatusEmpresa {
+  ACTIVO
+  INACTIVO
+  SUSPENDIDO
+}
+
+enum RolAdmin {
+  SUPERADMIN
+  ADMIN_EMPRESA
+  OPERADOR
+}
+
 model Empresa {
   idEmp         String          @id @default(uuid()) @db.Uuid
   razonSocial   String
@@ -17,7 +29,7 @@ model Empresa {
   estadoEmp     String?
   municipioEmp  String?
   logo          String?
-  estatusEmp    String?
+  estatusEmp EstatusEmpresa @default(ACTIVO)
   fechaRegistro DateTime        @default(now())
 
   administradores Administrador[]
@@ -33,9 +45,11 @@ model Administrador {
   nombreAdmin      String
   contraseniaAdmin String
   correoAdmin      String     @unique
-  rolAdmin         String?
+  rolAdmin RolAdmin @default(ADMIN_EMPRESA)
   esEncargado      Boolean    @default(false)
   secretoMFA       String?
+  intentosFallidos Int       @default(0)
+  bloqueadoHasta   DateTime?
 
   bitacoras        Bitacora[]
 }
@@ -43,9 +57,9 @@ model Administrador {
 model Bitacora {
   idBit           String        @id @default(uuid()) @db.Uuid
   idEmp           String        @db.Uuid
-  empresa         Empresa       @relation(fields: [idEmp], references: [idEmp], onDelete: Cascade)
+  empresa         Empresa       @relation(fields: [idEmp], references: [idEmp], onDelete: Restrict)
   idAdmin         String        @db.Uuid
-  administrador   Administrador @relation(fields: [idAdmin], references: [idAdmin], onDelete: Cascade)
+  administrador   Administrador @relation(fields: [idAdmin], references: [idAdmin], onDelete: Restrict)
   historialBit    String?
   accionBit       String
   fechaBit        DateTime      @default(now())
