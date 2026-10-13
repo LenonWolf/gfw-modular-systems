@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Mapa from "./Mapa";
+import Mapa from "../mapa/Mapa";
 
 export default function Home() {
   return (

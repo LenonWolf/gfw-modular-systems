@@ -9,7 +9,10 @@ type LineShape = { id: number; points: number[] };
 
 export default function Mapa() {
   const stageRef = useRef<Konva.Stage>(null);
+  const borderLayerRef = useRef<Konva.Layer>(null);
   const nextId = useRef(1);
+  const downOnStageRef = useRef(false);
+  const dragMovedRef = useRef(false);
 
   const [lines, setLines] = useState<LineShape[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -48,11 +51,54 @@ export default function Mapa() {
     );
   };
 
+  /* Mantener el borde fijo: contra-resta la transformación del Stage */
+  const syncBorder = () => {
+    const stage = stageRef.current;
+    const border = borderLayerRef.current;
+    if (!stage || !border) return;
+
+    const s = stage.scaleX();
+    border.scale({ x: 1 / s, y: 1 / s });
+    border.position({ x: -stage.x() / s, y: -stage.y() / s });
+  };
+
+  /* Zoom con la rueda del ratón, centrado en el cursor */
+  const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
+    e.evt.preventDefault();
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const oldScale = stage.scaleX();
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    /* Punto del mapa bajo el cursor, para que no se desplace al escalar */
+    const mousePointTo = {
+      x: (pointer.x - stage.x()) / oldScale,
+      y: (pointer.y - stage.y()) / oldScale,
+    };
+
+    const scaleBy = 1.05;
+    const direction = e.evt.deltaY > 0 ? -1 : 1;
+    const raw = direction > 0 ? oldScale * scaleBy : oldScale / scaleBy;
+    const newScale = Math.min(4, Math.max(0.2, raw));
+
+    stage.scale({ x: newScale, y: newScale });
+    stage.position({
+      x: pointer.x - mousePointTo.x * newScale,
+      y: pointer.y - mousePointTo.y * newScale,
+    });
+
+    syncBorder();
+  };
+
   /* Exportar Imagen PNG */
   const handleExport = () => {
-    if (!stageRef.current) return;
+    const stage = stageRef.current;
+    if (!stage) return;
 
-    const dataURL = stageRef.current.toDataURL({ pixelRatio: 2 });
+    /* Captura la vista actual: respeta el zoom y el desplazamiento */
+    const dataURL = stage.toDataURL({ pixelRatio: 2 });
 
     const link = document.createElement("a");
     link.download = "mapa.png";
@@ -71,8 +117,21 @@ export default function Mapa() {
           ref={stageRef}
           width={800}
           height={600}
+          draggable
+          onWheel={handleWheel}
           onMouseDown={(e) => {
-            if (e.target === e.target.getStage()) setSelectedId(null);
+            downOnStageRef.current = e.target === e.target.getStage();
+            dragMovedRef.current = false;
+          }}
+          onDragStart={() => {
+            dragMovedRef.current = true;
+          }}
+          onDragMove={syncBorder}
+          onMouseUp={() => {
+            /* Deseleccionar solo al hacer clic en el fondo, no al panear */
+            if (downOnStageRef.current && !dragMovedRef.current) {
+              setSelectedId(null);
+            }
           }}
         >
           <Layer>
@@ -133,7 +192,11 @@ export default function Mapa() {
                 ))
               )}
 
-            {/* Borde grueso del Stage (se incluye en el PNG exportado) */}
+          </Layer>
+
+          {/* Borde fijo del Stage: no se mueve ni escala con el zoom/pan
+              (se incluye en el PNG exportado) */}
+          <Layer ref={borderLayerRef} listening={false}>
             <Rect
               x={4}
               y={4}
@@ -141,7 +204,6 @@ export default function Mapa() {
               height={592}
               stroke="black"
               strokeWidth={8}
-              listening={false}
             />
           </Layer>
         </Stage>
