@@ -49,9 +49,13 @@ export const registroSchema = z.strictObject({
 });
 
 export const loginSchema = z.strictObject({
-    correo,
-    contrasenia: z.string().min(1).max(128),
-    codigoMFA: z.string().regex(/^\d{6}$/).optional(),
+    correoAdmin: correo,
+    // En login NO se aplica la política de complejidad, solo que venga algo.
+    contraseniaAdmin: z.string().min(1).max(128),
+    codigoMFA: z
+        .string()
+        .regex(/^\d{6}$/)
+        .optional(),
 });
 
 export type ReistroInput = z.infer<typeof registroSchema>;
