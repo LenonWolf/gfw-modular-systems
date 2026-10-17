@@ -51,6 +51,47 @@ export default function Mapa() {
     );
   };
 
+  /* Arrastrar toda la línea moviendo ambos extremos.
+     Konva sitúa el nodo en el desplazamiento TOTAL respecto al inicio del drag,
+     así que partimos siempre de los puntos originales (no acumulamos). */
+  const lineDragOriginRef = useRef<{ id: number; points: number[] } | null>(null);
+
+  const handleLineDragStart = (id: number, points: number[]) => {
+    lineDragOriginRef.current = { id, points: [...points] };
+    dragMovedRef.current = true;
+  };
+
+  const handleLineDragMove = (id: number, e: Konva.KonvaEventObject<DragEvent>) => {
+    const origin = lineDragOriginRef.current;
+    if (!origin || origin.id !== id) return;
+
+    const node = e.target;
+    const dx = node.x();
+    const dy = node.y();
+    /* Devolvemos el nodo al origen para que la línea renderizada coincida con los puntos */
+    node.position({ x: 0, y: 0 });
+
+    setLines((prev) =>
+      prev.map((line) => {
+        if (line.id !== id) return line;
+        return {
+          ...line,
+          points: [
+            origin.points[0] + dx,
+            origin.points[1] + dy,
+            origin.points[2] + dx,
+            origin.points[3] + dy,
+          ],
+        };
+      })
+    );
+  };
+
+  const handleLineDragEnd = (e: Konva.KonvaEventObject<DragEvent>) => {
+    e.target.position({ x: 0, y: 0 });
+    lineDragOriginRef.current = null;
+  };
+
   /* Mantener el borde fijo: contra-resta la transformación del Stage */
   const syncBorder = () => {
     const stage = stageRef.current;
@@ -153,7 +194,7 @@ export default function Mapa() {
                   onMouseEnter={(e) => {
                     setHoveredId(line.id);
                     const container = e.target.getStage()?.container();
-                    if (container) container.style.cursor = "pointer";
+                    if (container) container.style.cursor = "move";
                   }}
                   onMouseLeave={(e) => {
                     setHoveredId(null);
@@ -161,6 +202,10 @@ export default function Mapa() {
                     if (container) container.style.cursor = "default";
                   }}
                   onMouseDown={() => setSelectedId(line.id)}
+                  draggable
+                  onDragStart={() => handleLineDragStart(line.id, line.points)}
+                  onDragMove={(e) => handleLineDragMove(line.id, e)}
+                  onDragEnd={handleLineDragEnd}
                 />
               );
             })}
