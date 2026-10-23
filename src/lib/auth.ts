@@ -1,3 +1,4 @@
+import "server-only";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import prisma from "./prisma";
@@ -18,7 +19,7 @@ export const authOptions: NextAuthOptions = {
   secret,
   session: { strategy: "jwt", maxAge: 60 * 60 * 8 }, // 8 horas
   useSecureCookies: process.env.NODE_ENV === "production", // Secure
-  pages: { signIn: "/login", error: "/login" },
+  pages: { signIn: "/log-in", error: "/log-in" },
 
   providers: [
     CredentialsProvider({
@@ -37,6 +38,7 @@ export const authOptions: NextAuthOptions = {
         if (!parsed.success) return null;
         const { correoAdmin, contraseniaAdmin } = parsed.data;
 
+        try {
         const admin = await prisma.administrador.findUnique({
           where: { correoAdmin },
           include: { empresa: { select: { estatusEmp: true } } },
@@ -88,9 +90,10 @@ export const authOptions: NextAuthOptions = {
         }
 
         // Empresa suspendida (RF10): se niega el acceso
-        if (admin.empresa.estatusEmp === "SUSPENDIDO") return null;
+        if (admin.empresa.estatusEmp !== "ACTIVO") return null;
 
         // TODO Paso 8: validar aquí el código TOTP si el admin tiene MFA
+        if (admin.secretoMFA) return null;
 
         await prisma.administrador.update({
           where: { idAdmin: admin.idAdmin },
@@ -111,6 +114,10 @@ export const authOptions: NextAuthOptions = {
           rol: admin.rolAdmin,
           idEmp: admin.idEmp,
         };
+        } catch (error) {
+          console.error("[AUTH_ERROR]", { type: error instanceof Error ? error.name : "UnknownError" });
+          return null;
+        }
       },
     }),
   ],

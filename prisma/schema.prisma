@@ -24,7 +24,7 @@ model Empresa {
   idEmp         String          @id @default(uuid()) @db.Uuid
   razonSocial   String
   correoEmp     String          @unique
-  rfc           String?
+  rfc           String?         @unique
   giro          String?
   estadoEmp     String?
   municipioEmp  String?
