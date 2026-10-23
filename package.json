@@ -13,30 +13,35 @@
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
+    "@supabase/supabase-js": "^2.76.1",
     "bcryptjs": "^3.0.3",
-    "next": "16.4.0",
+    "next": "^16.4.2",
     "next-auth": "^4.24.15",
     "otplib": "^13.5.0",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "server-only": "^0.0.1",
+    "sharp": "^0.35.5",
     "zod": "^4.6.5"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.0",
     "@tailwindcss/turbopack": "^4",
+    "@testing-library/react": "^16.3.3",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.4.0",
+    "eslint-config-next": "^16.4.2",
+    "jsdom": "^26.1.0",
     "prisma": "5.22.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vite": "^6",
-    "vitest": "4.1.11"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "glob": "^11.0.0",

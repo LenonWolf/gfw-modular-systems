@@ -3,18 +3,17 @@ import prisma from "@/lib/prisma";
 import { registroSchema } from "@/lib/validators/auth";
 import { hashPassword } from "@/lib/password";
 import { registrarBitacora } from "@/lib/audit";
-import { AppError, Errores, conManejoErrores } from "@/lib/errors";
+import { Errores, conManejoErrores } from "@/lib/errors";
+import { randomUUID } from "node:crypto";
+import { readRegistration } from "@/lib/server/registration-request";
+import { withRegistrationLogo } from "@/lib/server/logo";
+export const runtime = "nodejs";
 // muchos importes
 
 export const POST = conManejoErrores(async (req) => {
 
     // 1 - leer el body, si no es json valido, 400 generico
-    let body: unknown;
-    try {
-        body = await req.json();
-    } catch {
-        throw new AppError(400, "Datos inválidos");
-    }
+    const { body, logo } = await readRegistration(req);
 
     // 2 - validar con zod
     const datos = registroSchema.parse(body);
@@ -41,9 +40,12 @@ export const POST = conManejoErrores(async (req) => {
 
     // 5 - se crea la empresa mas el admin y la bitacora en una transaccion
     // si lago falla, no queda nada a medias -w-
-    await prisma.$transaction(async (tx) => {
+    const idEmp = randomUUID();
+    await withRegistrationLogo(idEmp, logo, async (logoPath) => prisma.$transaction(async (tx) => {
         const empresa = await tx.empresa.create({
             data: {
+                idEmp,
+                logo: logoPath,
                 razonSocial: datos.razonSocial,
                 correoEmp: datos.correoEmp,
                 rfc: datos.rfc,
@@ -78,7 +80,7 @@ export const POST = conManejoErrores(async (req) => {
             },
             tx
         );
-    });
+    }));
 
     // 6 - respuesta minima: nunca se devuelve hash, MFA ni ids
     return NextResponse.json({ok: true}, {status: 201});

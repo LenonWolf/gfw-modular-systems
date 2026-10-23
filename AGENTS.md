@@ -14,3 +14,12 @@ Before planning or implementing UI changes, including through OpenSpec, read
 `docs/brand-guidelines.md` and follow its official color palette. Apply this to
 new screens, components, and updates to existing UI. Include palette and contrast
 checks in UI implementation tasks.
+
+## UI UX Pro Max
+
+When using `ui-ux-pro-max`, read `docs/brand-guidelines.md` before generating
+design recommendations. The official manual takes precedence over the skill's
+catalog and any generated `design-system/MASTER.md`. Preserve the palette
+`#A4F4CF`, `#A9C2B6`, `#688F7D`, `#315C48`, `#113323` and reuse the existing
+Tailwind theme tokens. Adapt suggestions to this brand instead of replacing it.
+Check text/background contrast, visible focus and reduced-motion states.
