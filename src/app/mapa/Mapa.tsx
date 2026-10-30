@@ -1,11 +1,77 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Stage, Layer, Rect, Line, Circle } from "react-konva";
 import Konva from "konva";
-import { FaTrash } from "react-icons/fa";
+import {
+  FaArrowPointer,
+  FaDrawPolygon,
+  FaPen,
+  FaPlay,
+  FaSquare,
+  FaTrash,
+} from "react-icons/fa6";
 
-type LineShape = { id: number; points: number[] };
+type ShapeKind = "line" | "square" | "triangle" | "polygon";
+type Tool = "select" | "line" | "square" | "triangle" | "polygon";
+
+type Shape = {
+  id: number;
+  kind: ShapeKind;
+  points: number[];
+  fill?: string;
+};
+
+const MAP_WIDTH = 800;
+const MAP_HEIGHT = 600;
+
+const PRESET_SIZES = {
+  square: { halfWidth: 50, halfHeight: 50 },
+  triangle: { halfWidth: 60, halfHeight: 55 },
+} as const;
+
+const getPresetCenter = (kind: "square" | "triangle", x: number, y: number) => {
+  const { halfWidth, halfHeight } = PRESET_SIZES[kind];
+  return {
+    x: Math.min(MAP_WIDTH - halfWidth, Math.max(halfWidth, x)),
+    y: Math.min(MAP_HEIGHT - halfHeight, Math.max(halfHeight, y)),
+  };
+};
+
+const buildPresetPoints = (
+  kind: "square" | "triangle",
+  centerX: number,
+  centerY: number
+) => {
+  const { halfWidth, halfHeight } = PRESET_SIZES[kind];
+
+  if (kind === "square") {
+    return [
+      centerX - halfWidth,
+      centerY - halfHeight,
+      centerX + halfWidth,
+      centerY - halfHeight,
+      centerX + halfWidth,
+      centerY + halfHeight,
+      centerX - halfWidth,
+      centerY + halfHeight,
+    ];
+  }
+
+  return [
+    centerX,
+    centerY - halfHeight,
+    centerX + halfWidth,
+    centerY + halfHeight,
+    centerX - halfWidth,
+    centerY + halfHeight,
+  ];
+};
+ 
+const toolButtonClass = (active: boolean) =>
+  `h-16 w-16 rounded flex items-center justify-center text-2xl text-white font-bold ${
+    active ? "bg-blue-700 ring-2 ring-blue-900" : "bg-blue-500 hover:bg-blue-700"
+  }`;
 
 export default function Mapa() {
   const stageRef = useRef<Konva.Stage>(null);
@@ -14,85 +80,204 @@ export default function Mapa() {
   const downOnStageRef = useRef(false);
   const dragMovedRef = useRef(false);
 
-  const [lines, setLines] = useState<LineShape[]>([]);
+  const [shapes, setShapes] = useState<Shape[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
+  const [tool, setTool] = useState<Tool>("select");
+  const [draftPoints, setDraftPoints] = useState<number[]>([]);
+  const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(
+    null
+  );
+  const [fillColor, setFillColor] = useState("#3b82f6");
 
-  /* Añadir una línea dinámica al Stage */
-  const handleAddLine = () => {
-    const points = [
-      Math.random() * 800,
-      Math.random() * 600,
-      Math.random() * 800,
-      Math.random() * 600,
-    ];
+  const getMapPoint = () => {
+    const stage = stageRef.current;
+    if (!stage) return null;
 
-    setLines((prev) => [...prev, { id: nextId.current++, points }]);
+    const pointer = stage.getRelativePointerPosition();
+    if (!pointer) return null;
+
+    if (
+      pointer.x < 0 ||
+      pointer.x > MAP_WIDTH ||
+      pointer.y < 0 ||
+      pointer.y > MAP_HEIGHT
+    ) {
+      return null;
+    }
+
+    return { x: pointer.x, y: pointer.y };
   };
 
-  /* Borrar la línea seleccionada */
+  const addPresetShape = (kind: "square" | "triangle", x: number, y: number) => {
+    const center = getPresetCenter(kind, x, y);
+    const points = buildPresetPoints(kind, center.x, center.y);
+    const id = nextId.current++;
+
+    setShapes((prev) => [...prev, { id, kind, points, fill: fillColor }]);
+    setDraftPoints([]);
+    setSelectedId(id);
+    setTool("select");
+  };
+
+  const addLine = (x1: number, y1: number, x2: number, y2: number) => {
+    const id = nextId.current++;
+
+    setShapes((prev) => [
+      ...prev,
+      { id, kind: "line", points: [x1, y1, x2, y2] },
+    ]);
+    setDraftPoints([]);
+    setSelectedId(id);
+    setTool("select");
+  };
+
+  const finishPolygon = useCallback(
+    (points: number[]) => {
+      const clean: number[] = [];
+
+      for (let i = 0; i < points.length; i += 2) {
+        const x = points[i];
+        const y = points[i + 1];
+        const lastX = clean[clean.length - 2];
+        const lastY = clean[clean.length - 1];
+
+        if (
+          clean.length >= 2 &&
+          Math.abs(lastX - x) < 0.5 &&
+          Math.abs(lastY - y) < 0.5
+        ) {
+          continue;
+        }
+
+        clean.push(x, y);
+      }
+
+      if (clean.length < 6) return;
+
+      const id = nextId.current++;
+      setShapes((prev) => [
+        ...prev,
+        { id, kind: "polygon", points: clean, fill: fillColor },
+      ]);
+      setDraftPoints([]);
+      setSelectedId(id);
+      setTool("select");
+    },
+    [fillColor]
+  );
+
   const handleDeleteSelected = () => {
-    setLines((prev) => prev.filter((line) => line.id !== selectedId));
+    if (selectedId === null) return;
+    setShapes((prev) => prev.filter((shape) => shape.id !== selectedId));
     setSelectedId(null);
   };
 
-  /* Actualizar un extremo de la línea al arrastrar su handle */
-  const handleAnchorDrag = (id: number, anchor: number, e: Konva.KonvaEventObject<DragEvent>) => {
-    const { x, y } = e.target.position();
+  const shapeDragOriginRef = useRef<{ id: number; points: number[] } | null>(
+    null
+  );
 
-    setLines((prev) =>
-      prev.map((line) => {
-        if (line.id !== id) return line;
-        const points = [...line.points];
-        points[anchor * 2] = x;
-        points[anchor * 2 + 1] = y;
-        return { ...line, points };
-      })
-    );
-  };
-
-  /* Arrastrar toda la línea moviendo ambos extremos.
-     Konva sitúa el nodo en el desplazamiento TOTAL respecto al inicio del drag,
-     así que partimos siempre de los puntos originales (no acumulamos). */
-  const lineDragOriginRef = useRef<{ id: number; points: number[] } | null>(null);
-
-  const handleLineDragStart = (id: number, points: number[]) => {
-    lineDragOriginRef.current = { id, points: [...points] };
+  const handleShapeDragStart = (shape: Shape) => {
+    shapeDragOriginRef.current = { id: shape.id, points: [...shape.points] };
     dragMovedRef.current = true;
   };
 
-  const handleLineDragMove = (id: number, e: Konva.KonvaEventObject<DragEvent>) => {
-    const origin = lineDragOriginRef.current;
+  const handleShapeDragMove = (
+    id: number,
+    e: Konva.KonvaEventObject<DragEvent>
+  ) => {
+    const origin = shapeDragOriginRef.current;
     if (!origin || origin.id !== id) return;
 
     const node = e.target;
     const dx = node.x();
     const dy = node.y();
-    /* Devolvemos el nodo al origen para que la línea renderizada coincida con los puntos */
     node.position({ x: 0, y: 0 });
 
-    setLines((prev) =>
-      prev.map((line) => {
-        if (line.id !== id) return line;
+    setShapes((prev) =>
+      prev.map((shape) => {
+        if (shape.id !== id) return shape;
         return {
-          ...line,
-          points: [
-            origin.points[0] + dx,
-            origin.points[1] + dy,
-            origin.points[2] + dx,
-            origin.points[3] + dy,
-          ],
+          ...shape,
+          points: origin.points.map((value, index) =>
+            value + (index % 2 === 0 ? dx : dy)
+          ),
         };
       })
     );
   };
 
-  const handleLineDragEnd = (e: Konva.KonvaEventObject<DragEvent>) => {
+  const handleShapeDragEnd = (e: Konva.KonvaEventObject<DragEvent>) => {
     e.target.position({ x: 0, y: 0 });
-    lineDragOriginRef.current = null;
+    shapeDragOriginRef.current = null;
   };
 
-  /* Mantener el borde fijo: contra-resta la transformación del Stage */
+  const handleVertexDrag = (
+    id: number,
+    anchor: number,
+    e: Konva.KonvaEventObject<DragEvent>
+  ) => {
+    const { x, y } = e.target.position();
+
+    setShapes((prev) =>
+      prev.map((shape) => {
+        if (shape.id !== id) return shape;
+        const points = [...shape.points];
+        points[anchor * 2] = x;
+        points[anchor * 2 + 1] = y;
+        return { ...shape, points };
+      })
+    );
+  };
+
+  const handleStageClick = () => {
+    if (tool === "select") return;
+
+    const point = getMapPoint();
+    if (!point) return;
+
+    if (tool === "square" || tool === "triangle") {
+      addPresetShape(tool, point.x, point.y);
+      return;
+    }
+
+    if (tool === "line") {
+      if (draftPoints.length === 0) {
+        setDraftPoints([point.x, point.y]);
+      } else {
+        addLine(draftPoints[0], draftPoints[1], point.x, point.y);
+      }
+      return;
+    }
+
+    const stage = stageRef.current;
+    const scale = stage?.scaleX() ?? 1;
+
+    if (draftPoints.length >= 6) {
+      const distance = Math.hypot(
+        point.x - draftPoints[0],
+        point.y - draftPoints[1]
+      );
+      if (distance <= 12 / scale) {
+        finishPolygon(draftPoints);
+        return;
+      }
+    }
+
+    setDraftPoints((prev) => [...prev, point.x, point.y]);
+  };
+
+  const handleStageDblClick = () => {
+    if (tool === "polygon" && draftPoints.length >= 6) {
+      finishPolygon(draftPoints);
+    }
+  };
+
+  const handleStageMouseMove = () => {
+    if (tool === "select") return;
+    setCursorPos(getMapPoint());
+  };
+
   const syncBorder = () => {
     const stage = stageRef.current;
     const border = borderLayerRef.current;
@@ -103,7 +288,6 @@ export default function Mapa() {
     border.position({ x: -stage.x() / s, y: -stage.y() / s });
   };
 
-  /* Zoom con la rueda del ratón, centrado en el cursor */
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
     const stage = stageRef.current;
@@ -113,7 +297,6 @@ export default function Mapa() {
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
-    /* Punto del mapa bajo el cursor, para que no se desplace al escalar */
     const mousePointTo = {
       x: (pointer.x - stage.x()) / oldScale,
       y: (pointer.y - stage.y()) / oldScale,
@@ -133,12 +316,10 @@ export default function Mapa() {
     syncBorder();
   };
 
-  /* Exportar Imagen PNG */
   const handleExport = () => {
     const stage = stageRef.current;
     if (!stage) return;
 
-    /* Captura la vista actual: respeta el zoom y el desplazamiento */
     const dataURL = stage.toDataURL({ pixelRatio: 2 });
 
     const link = document.createElement("a");
@@ -149,134 +330,295 @@ export default function Mapa() {
     document.body.removeChild(link);
   };
 
+  useEffect(() => {
+    const container = stageRef.current?.container();
+    if (!container) return;
+    container.style.cursor = tool === "select" ? "default" : "crosshair";
+  }, [tool]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDraftPoints([]);
+        setCursorPos(null);
+        setTool("select");
+        return;
+      }
+
+      if (
+        event.key === "Enter" &&
+        tool === "polygon" &&
+        draftPoints.length >= 6
+      ) {
+        finishPolygon(draftPoints);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [tool, draftPoints, finishPolygon]);
+
+  let presetPreview: number[] | null = null;
+  if (cursorPos && (tool === "square" || tool === "triangle")) {
+    const center = getPresetCenter(tool, cursorPos.x, cursorPos.y);
+    presetPreview = buildPresetPoints(tool, center.x, center.y);
+  }
+
   return (
     <div className="flex flex-col items-center justify-center min-h-screen py-2">
       <h1 className="text-4xl font-bold mb-4">Crear Mapa</h1>
 
       <div className="flex flex-row items-start gap-4">
-        <Stage
-          ref={stageRef}
-          width={800}
-          height={600}
-          draggable
-          onWheel={handleWheel}
-          onMouseDown={(e) => {
-            downOnStageRef.current = e.target === e.target.getStage();
-            dragMovedRef.current = false;
-          }}
-          onDragStart={() => {
-            dragMovedRef.current = true;
-          }}
-          onDragMove={syncBorder}
-          onMouseUp={() => {
-            /* Deseleccionar solo al hacer clic en el fondo, no al panear */
-            if (downOnStageRef.current && !dragMovedRef.current) {
-              setSelectedId(null);
-            }
-          }}
-        >
-          <Layer>
-            <Rect x={20} y={20} width={100} height={100} fill="red" listening={false} draggable/>
+        <div className="flex flex-col">
+          <Stage
+            ref={stageRef}
+            width={MAP_WIDTH}
+            height={MAP_HEIGHT}
+            draggable={tool === "select"}
+            onWheel={handleWheel}
+            onClick={handleStageClick}
+            onDblClick={handleStageDblClick}
+            onMouseMove={handleStageMouseMove}
+            onMouseDown={(e) => {
+              downOnStageRef.current = e.target === e.target.getStage();
+              dragMovedRef.current = false;
+            }}
+            onDragStart={() => {
+              dragMovedRef.current = true;
+            }}
+            onDragMove={syncBorder}
+            onMouseUp={() => {
+              if (
+                tool === "select" &&
+                downOnStageRef.current &&
+                !dragMovedRef.current
+              ) {
+                setSelectedId(null);
+              }
+            }}
+          >
+            <Layer>
+              {shapes.map((shape) => {
+                const isSelected = shape.id === selectedId;
+                const isHovered = shape.id === hoveredId;
 
-            {lines.map((line) => {
-              const isSelected = line.id === selectedId;
-              const isHovered = line.id === hoveredId;
-
-              return (
-                <Line
-                  key={line.id}
-                  points={line.points}
-                  stroke={isSelected ? "#e11d48" : isHovered ? "#f59e0b" : "black"}
-                  strokeWidth={isSelected ? 6 : 4}
-                  hitStrokeWidth={20}
-                  shadowColor={isSelected ? "#e11d48" : undefined}
-                  shadowBlur={isSelected ? 8 : 0}
-                  onMouseEnter={(e) => {
-                    setHoveredId(line.id);
-                    const container = e.target.getStage()?.container();
-                    if (container) container.style.cursor = "move";
-                  }}
-                  onMouseLeave={(e) => {
-                    setHoveredId(null);
-                    const container = e.target.getStage()?.container();
-                    if (container) container.style.cursor = "default";
-                  }}
-                  onMouseDown={() => setSelectedId(line.id)}
-                  draggable
-                  onDragStart={() => handleLineDragStart(line.id, line.points)}
-                  onDragMove={(e) => handleLineDragMove(line.id, e)}
-                  onDragEnd={handleLineDragEnd}
-                />
-              );
-            })}
-
-            {/* Handles (extremos) de la línea seleccionada: se pueden arrastrar para cambiar la forma */}
-            {lines
-              .filter((line) => line.id === selectedId)
-              .flatMap((line) =>
-                [0, 1].map((anchor) => (
-                  <Circle
-                    key={`${line.id}-${anchor}`}
-                    x={line.points[anchor * 2]}
-                    y={line.points[anchor * 2 + 1]}
-                    radius={8}
-                    fill="#ffffff"
-                    stroke="#e11d48"
-                    strokeWidth={2}
-                    draggable
-                    onDragMove={(e) => handleAnchorDrag(line.id, anchor, e)}
+                return (
+                  <Line
+                    key={shape.id}
+                    points={shape.points}
+                    closed={shape.kind !== "line"}
+                    fill={shape.kind === "line" ? undefined : shape.fill}
+                    stroke={
+                      isSelected ? "#e11d48" : isHovered ? "#f59e0b" : "black"
+                    }
+                    strokeWidth={isSelected ? 6 : 4}
+                    hitStrokeWidth={20}
+                    shadowColor={isSelected ? "#e11d48" : undefined}
+                    shadowBlur={isSelected ? 8 : 0}
+                    listening={tool === "select"}
+                    draggable={tool === "select"}
                     onMouseEnter={(e) => {
+                      setHoveredId(shape.id);
                       const container = e.target.getStage()?.container();
                       if (container) container.style.cursor = "move";
                     }}
                     onMouseLeave={(e) => {
+                      setHoveredId(null);
                       const container = e.target.getStage()?.container();
                       if (container) container.style.cursor = "default";
                     }}
+                    onMouseDown={() => setSelectedId(shape.id)}
+                    onDragStart={() => handleShapeDragStart(shape)}
+                    onDragMove={(e) => handleShapeDragMove(shape.id, e)}
+                    onDragEnd={handleShapeDragEnd}
                   />
-                ))
+                );
+              })}
+
+              {presetPreview && (
+                <Line
+                  points={presetPreview}
+                  closed
+                  fill={fillColor}
+                  opacity={0.35}
+                  stroke="#e11d48"
+                  strokeWidth={2}
+                  dash={[6, 4]}
+                  listening={false}
+                />
               )}
 
-          </Layer>
+              {tool !== "select" && draftPoints.length > 0 && cursorPos && (
+                <Line
+                  points={[
+                    ...draftPoints,
+                    cursorPos.x,
+                    cursorPos.y,
+                  ]}
+                  stroke="#e11d48"
+                  strokeWidth={2}
+                  dash={[8, 6]}
+                  listening={false}
+                />
+              )}
 
-          {/* Borde fijo del Stage: no se mueve ni escala con el zoom/pan
-              (se incluye en el PNG exportado) */}
-          <Layer ref={borderLayerRef} listening={false}>
-            <Rect
-              x={4}
-              y={4}
-              width={792}
-              height={592}
-              stroke="black"
-              strokeWidth={8}
-            />
-          </Layer>
-        </Stage>
+              {tool !== "select" &&
+                Array.from(
+                  { length: draftPoints.length / 2 },
+                  (_, index) => (
+                    <Circle
+                      key={`draft-${index}`}
+                      x={draftPoints[index * 2]}
+                      y={draftPoints[index * 2 + 1]}
+                      radius={5}
+                      fill="#e11d48"
+                      listening={false}
+                    />
+                  )
+                )}
 
-        {/* Columna de acciones */}
+              {tool === "select" &&
+                shapes
+                  .filter((shape) => shape.id === selectedId)
+                  .flatMap((shape) =>
+                    Array.from(
+                      { length: shape.points.length / 2 },
+                      (_, anchor) => (
+                        <Circle
+                          key={`${shape.id}-${anchor}`}
+                          x={shape.points[anchor * 2]}
+                          y={shape.points[anchor * 2 + 1]}
+                          radius={8}
+                          fill="#ffffff"
+                          stroke="#e11d48"
+                          strokeWidth={2}
+                          draggable
+                          onDragMove={(e) =>
+                            handleVertexDrag(shape.id, anchor, e)
+                          }
+                          onMouseEnter={(e) => {
+                            const container =
+                              e.target.getStage()?.container();
+                            if (container) container.style.cursor = "move";
+                          }}
+                          onMouseLeave={(e) => {
+                            const container =
+                              e.target.getStage()?.container();
+                            if (container) container.style.cursor = "default";
+                          }}
+                        />
+                      )
+                    )
+                  )}
+            </Layer>
+
+            <Layer ref={borderLayerRef} listening={false}>
+              <Rect
+                x={4}
+                y={4}
+                width={792}
+                height={592}
+                stroke="black"
+                strokeWidth={8}
+              />
+            </Layer>
+          </Stage>
+
+          {tool !== "select" && (
+            <p className="mt-2 max-w-[800px] text-sm text-zinc-600">
+              {tool === "polygon"
+                ? "Clic para añadir puntos · doble clic o Enter para cerrar · Esc para cancelar"
+                : tool === "line"
+                  ? draftPoints.length === 0
+                    ? "Haz clic para fijar el inicio de la línea · Esc para cancelar"
+                    : "Haz clic para fijar el final de la línea · Esc para cancelar"
+                  : `Haz clic en el mapa para colocar el ${
+                      tool === "square" ? "cuadrado" : "triángulo"
+                    } · Esc para cancelar`}
+            </p>
+          )}
+        </div>
+
         <div className="flex flex-col gap-2">
-          {/* Botón cuadrado que añade líneas dinámicamente */}
           <button
-            onClick={handleAddLine}
-            className="bg-blue-500 hover:bg-blue-700 text-white font-bold h-16 w-16 rounded flex items-center justify-center text-2xl"
-            title="Añadir línea"
+            onClick={() => {
+              setTool("select");
+              setDraftPoints([]);
+            }}
+            className={toolButtonClass(tool === "select")}
+            title="Seleccionar y mover figuras"
           >
-            +
+            <FaArrowPointer />
           </button>
 
-          {/* Botón cuadrado que borra la línea seleccionada */}
+          <button
+            onClick={() => {
+              setTool("line");
+              setDraftPoints([]);
+            }}
+            className={toolButtonClass(tool === "line")}
+            title="Dibujar línea con dos clics"
+          >
+            <FaPen />
+          </button>
+
+          <button
+            onClick={() => {
+              setTool("square");
+              setDraftPoints([]);
+            }}
+            className={toolButtonClass(tool === "square")}
+            title="Colocar cuadrado"
+          >
+            <FaSquare />
+          </button>
+
+          <button
+            onClick={() => {
+              setTool("triangle");
+              setDraftPoints([]);
+            }}
+            className={toolButtonClass(tool === "triangle")}
+            title="Colocar triángulo"
+          >
+            <FaPlay />
+          </button>
+
+          <button
+            onClick={() => {
+              setTool("polygon");
+              setDraftPoints([]);
+            }}
+            className={toolButtonClass(tool === "polygon")}
+            title="Dibujar polígono por puntos"
+          >
+            <FaDrawPolygon />
+          </button>
+
+          <label
+            className="flex flex-col items-center gap-1 text-xs"
+            title="Color de relleno de las figuras nuevas"
+          >
+            <span>Color</span>
+            <input
+              type="color"
+              value={fillColor}
+              onChange={(e) => setFillColor(e.target.value)}
+              className="h-10 w-16 cursor-pointer rounded border"
+            />
+          </label>
+
           <button
             onClick={handleDeleteSelected}
             disabled={selectedId === null}
             className="bg-red-500 hover:bg-red-700 disabled:bg-zinc-300 disabled:cursor-not-allowed text-white font-bold h-16 w-16 rounded flex items-center justify-center text-2xl"
-            title="Borrar línea seleccionada"
+            title="Borrar figura seleccionada"
           >
             <FaTrash />
           </button>
         </div>
       </div>
 
-      {/*Botón para guardar imagen PNG*/}
       <button
         onClick={handleExport}
         className="mt-4 bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
