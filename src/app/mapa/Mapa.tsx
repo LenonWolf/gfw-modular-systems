@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Stage, Layer, Rect, Line, Circle } from "react-konva";
 import Konva from "konva";
 import {
@@ -368,6 +369,14 @@ export default function Mapa() {
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-sage text-deep py-2">
+      <nav aria-label="Navegación del editor">
+        <Link
+          href="/panel"
+          className="fixed left-4 top-4 z-10 inline-flex min-h-11 items-center rounded-lg border border-forest bg-sage px-4 py-2 text-sm font-medium text-deep transition-colors hover:bg-mint motion-reduce:transition-none"
+        >
+          ← Volver al panel
+        </Link>
+      </nav>
       <h1 className="text-4xl font-bold mb-4">Crear Mapa</h1>
 
       <div className="flex flex-row items-start gap-4">
