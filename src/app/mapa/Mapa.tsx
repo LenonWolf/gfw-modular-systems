@@ -22,7 +22,7 @@ type Shape = {
   fill?: string;
 };
 
-const MAP_WIDTH = 800;
+const MAP_WIDTH = 900;
 const MAP_HEIGHT = 600;
 
 const PRESET_SIZES = {
@@ -69,8 +69,10 @@ const buildPresetPoints = (
 };
  
 const toolButtonClass = (active: boolean) =>
-  `h-16 w-16 rounded flex items-center justify-center text-2xl text-white font-bold ${
-    active ? "bg-blue-700 ring-2 ring-blue-900" : "bg-blue-500 hover:bg-blue-700"
+  `h-16 w-16 rounded flex items-center justify-center text-2xl font-bold transition-colors motion-reduce:transition-none ${
+    active
+      ? "bg-mint text-deep ring-2 ring-forest"
+      : "bg-forest text-mint hover:bg-deep"
   }`;
 
 export default function Mapa() {
@@ -365,7 +367,7 @@ export default function Mapa() {
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen py-2">
+    <div className="flex flex-col items-center justify-center min-h-screen bg-sage text-deep py-2">
       <h1 className="text-4xl font-bold mb-4">Crear Mapa</h1>
 
       <div className="flex flex-row items-start gap-4">
@@ -401,6 +403,23 @@ export default function Mapa() {
               {shapes.map((shape) => {
                 const isSelected = shape.id === selectedId;
                 const isHovered = shape.id === hoveredId;
+                const isLine = shape.kind === "line";
+                const strokeColor = isSelected
+                  ? "#113323"
+                  : isHovered
+                    ? "#688F7D"
+                    : isLine
+                      ? "#315C48"
+                      : undefined;
+                const strokeWidth = isLine
+                  ? isSelected
+                    ? 6
+                    : 4
+                  : isSelected
+                    ? 3
+                    : isHovered
+                      ? 2
+                      : 0;
 
                 return (
                   <Line
@@ -408,12 +427,10 @@ export default function Mapa() {
                     points={shape.points}
                     closed={shape.kind !== "line"}
                     fill={shape.kind === "line" ? undefined : shape.fill}
-                    stroke={
-                      isSelected ? "#e11d48" : isHovered ? "#f59e0b" : "black"
-                    }
-                    strokeWidth={isSelected ? 6 : 4}
+                    stroke={strokeColor}
+                    strokeWidth={strokeWidth}
                     hitStrokeWidth={20}
-                    shadowColor={isSelected ? "#e11d48" : undefined}
+                    shadowColor={isSelected ? "#113323" : undefined}
                     shadowBlur={isSelected ? 8 : 0}
                     listening={tool === "select"}
                     draggable={tool === "select"}
@@ -441,7 +458,7 @@ export default function Mapa() {
                   closed
                   fill={fillColor}
                   opacity={0.35}
-                  stroke="#e11d48"
+                  stroke="#113323"
                   strokeWidth={2}
                   dash={[6, 4]}
                   listening={false}
@@ -455,7 +472,7 @@ export default function Mapa() {
                     cursorPos.x,
                     cursorPos.y,
                   ]}
-                  stroke="#e11d48"
+                  stroke="#113323"
                   strokeWidth={2}
                   dash={[8, 6]}
                   listening={false}
@@ -471,7 +488,7 @@ export default function Mapa() {
                       x={draftPoints[index * 2]}
                       y={draftPoints[index * 2 + 1]}
                       radius={5}
-                      fill="#e11d48"
+                      fill="#113323"
                       listening={false}
                     />
                   )
@@ -489,8 +506,8 @@ export default function Mapa() {
                           x={shape.points[anchor * 2]}
                           y={shape.points[anchor * 2 + 1]}
                           radius={8}
-                          fill="#ffffff"
-                          stroke="#e11d48"
+                          fill="#a4f4cf"
+                          stroke="#113323"
                           strokeWidth={2}
                           draggable
                           onDragMove={(e) =>
@@ -518,8 +535,8 @@ export default function Mapa() {
                 y={4}
                 width={792}
                 height={592}
-                stroke="black"
-                strokeWidth={8}
+                stroke="#315c48"
+                strokeWidth={2}
               />
             </Layer>
           </Stage>
@@ -604,14 +621,14 @@ export default function Mapa() {
               type="color"
               value={fillColor}
               onChange={(e) => setFillColor(e.target.value)}
-              className="h-10 w-16 cursor-pointer rounded border"
+              className="h-10 w-16 cursor-pointer rounded border border-forest"
             />
           </label>
 
           <button
             onClick={handleDeleteSelected}
             disabled={selectedId === null}
-            className="bg-red-500 hover:bg-red-700 disabled:bg-zinc-300 disabled:cursor-not-allowed text-white font-bold h-16 w-16 rounded flex items-center justify-center text-2xl"
+            className="h-16 w-16 rounded flex items-center justify-center text-2xl font-bold border-2 border-forest bg-transparent text-deep transition-colors enabled:hover:bg-deep enabled:hover:text-mint disabled:border-forest/40 disabled:text-forest/60 disabled:cursor-not-allowed motion-reduce:transition-none"
             title="Borrar figura seleccionada"
           >
             <FaTrash />
@@ -621,7 +638,7 @@ export default function Mapa() {
 
       <button
         onClick={handleExport}
-        className="mt-4 bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
+        className="mt-4 min-h-11 rounded-lg bg-forest px-5 py-2 font-medium text-mint transition-colors hover:bg-deep motion-reduce:transition-none"
       >
         Guardar PNG
       </button>
