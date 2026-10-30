@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Terrain } from "./terrain";
 import type { ReactNode } from "react";
 
 export function Icon({
@@ -59,7 +58,82 @@ export function Brand({ inverse = false }: { inverse?: boolean }) {
     </Link>
   );
 }
-export { Terrain } from "./terrain";
+// Project model coordinates onto a shared isometric plane; no browser state is needed.
+function project(x: number, y: number, z = 0) {
+  return `${330 + (x - y) * 0.866},${325 + (x + y) * 0.5 - z}`;
+}
+
+function ModularBlock({ x, y, width, depth, elevation, height }: {
+  x: number; y: number; width: number; depth: number; elevation: number; height: number;
+}) {
+  const roof = elevation + height;
+  return (
+    <g className="territorial-block" strokeLinejoin="round">
+      <polygon className="territorial-face-shade" points={[project(x + width, y, roof), project(x + width, y + depth, roof), project(x + width, y + depth, elevation), project(x + width, y, elevation)].join(" ")} />
+      <polygon className="territorial-face-side" points={[project(x, y + depth, roof), project(x + width, y + depth, roof), project(x + width, y + depth, elevation), project(x, y + depth, elevation)].join(" ")} />
+      {Array.from({ length: 5 }, (_, index) => {
+        const offset = (index + 0.5) * width / 5;
+        return <path key={index} className="territorial-window" d={`M${project(x + offset, y + depth, elevation + 9)} L${project(x + offset, y + depth, roof - 9)}`} />;
+      })}
+      <polygon className="territorial-face-top" points={[project(x, y, roof), project(x + width, y, roof), project(x + width, y + depth, roof), project(x, y + depth, roof)].join(" ")} />
+      <path className="territorial-roof-detail" d={`M${project(x + 9, y + 9, roof)} L${project(x + width - 9, y + 9, roof)} L${project(x + width - 9, y + depth - 9, roof)} L${project(x + 9, y + depth - 9, roof)} Z`} />
+    </g>
+  );
+}
+
+/** Dibujo de perspectiva territorial en 3D */
+export function TerritorialPerspective3D({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={`territorial-visual ${compact ? "territorial-compact" : "territorial-full"}`} aria-hidden="true">
+      <div className="territorial-stage">
+        <svg className="territorial-scene" viewBox="0 0 660 530" fill="none" focusable="false">
+          <g className="territorial-grid">
+            {Array.from({ length: 11 }, (_, index) => {
+              const offset = -150 + index * 30;
+              return <g key={index}><path d={`M${project(offset, -150)} L${project(offset, 150)}`} /><path d={`M${project(-150, offset)} L${project(150, offset)}`} /></g>;
+            })}
+            <path className="territorial-boundary" d={`M${project(-150, -150)} L${project(150, -150)} L${project(150, 150)} L${project(-150, 150)} Z`} />
+          </g>
+          <g className="territorial-contours">
+            <path d="M88 323Q165 264 240 300T425 326 570 352M103 342Q165 287 245 318T431 345 548 370M130 360Q190 320 253 340T416 367 523 388" />
+          </g>
+          <path className="territorial-shadow" d="m330 249 163 94-163 94-163-94Z" />
+          <ModularBlock x={-105} y={-85} width={210} depth={170} elevation={9} height={16} />
+          <g className="territorial-guides">
+            <path d={`M${project(-87, -67, 25)} L${project(-87, -67, 216)} M${project(87, -67, 25)} L${project(87, -67, 216)} M${project(87, 67, 25)} L${project(87, 67, 216)}`} />
+          </g>
+          <g className="territorial-building">
+            <ModularBlock x={-87} y={-67} width={174} depth={134} elevation={34} height={49} />
+            <g className="territorial-glass">
+              <polygon points={[project(-94, -74, 97), project(94, -74, 97), project(94, 74, 97), project(-94, 74, 97)].join(" ")} />
+            </g>
+            <ModularBlock x={-68} y={-51} width={136} depth={102} elevation={110} height={47} />
+            {!compact && <>
+              <g className="territorial-glass"><polygon points={[project(-75, -58, 171), project(75, -58, 171), project(75, 58, 171), project(-75, 58, 171)].join(" ")} /></g>
+              <ModularBlock x={-47} y={-35} width={94} depth={70} elevation={184} height={40} />
+            </>}
+          </g>
+          <g className="territorial-scan">
+            <polygon points={[project(-108, -88, 32), project(108, -88, 32), project(108, 88, 32), project(-108, 88, 32)].join(" ")} />
+          </g>
+          <path className="territorial-connection" d="M148 354v-94l44-26M512 344v-140l-50-29" />
+          {[[148, 354], [512, 344]].map(([x, y]) => <g key={x} transform={`translate(${x} ${y})`} className="territorial-node">
+            <circle className="territorial-pulse" r="14" /><circle className="territorial-node-core" r="4" />
+          </g>)}
+          <g className="territorial-annotation">
+            <text x="116" y="248">01 / BASE</text>
+            <text x="463" y="161">{compact ? "02" : "03"} / MÓDULO</text>
+            <path d="M550 112V80m-7 10 7-10 7 10" /><text x="545" y="68">N</text>
+          </g>
+        </svg>
+      </div>
+      <div className="territorial-coordinates">
+        <span className="status-dot" />19° 42′ N / 101° 11′ O
+        {!compact && <span>ILUSTRACIÓN</span>}
+      </div>
+    </div>
+  );
+}
 export function AuthShell({
   children,
   register = false,
@@ -87,7 +161,7 @@ export function AuthShell({
             geográfica.
           </p>
         </div>
-        <div className="relative flex min-h-0 flex-1 flex-col max-[800px]:hidden"><Terrain compact /></div>
+        <div className="relative flex min-h-0 flex-1 flex-col max-[800px]:hidden"><TerritorialPerspective3D compact /></div>
         <div className="aside-bottom">
           <Icon name="shield" />
           <span>
@@ -104,7 +178,7 @@ export function AuthShell({
             <Icon name="back" /> Volver al inicio
           </Link>
           <span>
-            {register ? "¿Ya tienes cuenta?" : "¿Nuevo en GFW?"}{" "}
+            {register ? "¿Ya tienes cuenta?" : "¿Nuevo en SCRE?"}{" "}
             <Link href={register ? "/log-in" : "/sign-up"}>
               {register ? "Inicia sesión" : "Registra tu empresa"}
             </Link>

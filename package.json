@@ -12,15 +12,20 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@fortawesome/react-fontawesome": "^3.5.0",
     "@prisma/client": "^5.22.0",
     "@supabase/supabase-js": "^2.76.1",
     "bcryptjs": "^3.0.3",
+    "konva": "^10.9.0",
+    "motion": "^14.8.0",
     "next": "^16.4.2",
     "next-auth": "^4.24.15",
     "otplib": "^13.5.0",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-icons": "^5.7.0",
+    "react-konva": "^19.3.2",
     "server-only": "^0.0.1",
     "sharp": "^0.35.5",
     "zod": "^4.6.5"

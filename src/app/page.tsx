@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Brand, Icon, Terrain } from "@/components/onboarding/visuals";
+import { Brand, Icon, TerritorialPerspective3D } from "@/components/onboarding/visuals";
 export default function Home() {
   return (
     <div className="welcome">
@@ -52,7 +52,7 @@ export default function Home() {
               </span>
               <Icon name="layers" />
             </div>
-            <Terrain />
+            <TerritorialPerspective3D />
             <div className="map-label map-label-one">
               <Icon name="pin" />
               <span>
@@ -101,7 +101,7 @@ export default function Home() {
         </section>
       </main>
       <footer className="site-footer">
-        <span>© 2026 GFW Modular Systems</span>
+        <span>© 2026 SCRE Sistema Modular</span>
         <span>TECNOLOGÍA CON PERSPECTIVA.</span>
         <span>
           Morelia, México <span aria-hidden="true">↗</span>

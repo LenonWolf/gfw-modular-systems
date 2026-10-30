@@ -224,10 +224,12 @@ test("brand contrast, focus, dark preference and touch controls", async ({ page 
     const label=getComputedStyle(document.querySelector('label')!);
     const error=getComputedStyle(document.querySelector('.field-error')!);
     const button=getComputedStyle(document.querySelector('.submit-button')!);
-    return {body,ratios:[ratio(label.color,body),ratio(error.color,body),ratio(button.color,button.backgroundColor)],heights:Array.from(document.querySelectorAll('input,button')).filter(e=>e.getBoundingClientRect().width>0 && !e.closest('nextjs-portal')).map(e=>e.getBoundingClientRect().height), animation:getComputedStyle(document.querySelector('.terrain-route')!).animationName,outline:getComputedStyle(document.activeElement!).outlineStyle};
+    return {body,ratios:[ratio(label.color,body),ratio(error.color,body),ratio(button.color,button.backgroundColor)],heights:Array.from(document.querySelectorAll('input,button')).filter(e=>e.getBoundingClientRect().width>0 && !e.closest('nextjs-portal')).map(e=>e.getBoundingClientRect().height), animations:Array.from(document.querySelectorAll('.territorial-building, .territorial-pulse, .territorial-scan')).map(e=>getComputedStyle(e).animationName),outline:getComputedStyle(document.activeElement!).outlineStyle};
   });
   expect(checks.body).toBe("rgb(169, 194, 182)");
   for(const ratio of checks.ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
   for(const height of checks.heights) expect(height).toBeGreaterThanOrEqual(44);
-  expect(checks.animation).toBe("none"); expect(checks.outline).not.toBe("none");
+  expect(checks.animations.length).toBeGreaterThan(0);
+  for(const animation of checks.animations) expect(animation).toBe("none");
+  expect(checks.outline).not.toBe("none");
 });
