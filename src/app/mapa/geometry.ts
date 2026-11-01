@@ -10,6 +10,64 @@ export const SNAP_DISTANCE = 10;
 export const ROTATION_STEP = Math.PI / 12;
 export const ROTATE_HANDLE_OFFSET = 28;
 
+export type Viewport = {
+  x: number;
+  y: number;
+  scale: number;
+  width: number;
+  height: number;
+};
+
+export type GridLines = {
+  vertical: number[];
+  horizontal: number[];
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+};
+
+export const getVisibleBounds = ({
+  x,
+  y,
+  scale,
+  width,
+  height,
+}: Viewport) => {
+  const safeScale = scale === 0 ? 1 : scale;
+  const cleanZero = (value: number) => (value === 0 ? 0 : value);
+
+  return {
+    left: cleanZero(-x / safeScale),
+    top: cleanZero(-y / safeScale),
+    right: cleanZero((width - x) / safeScale),
+    bottom: cleanZero((height - y) / safeScale),
+  };
+};
+
+export const getGridLines = (
+  viewport: Viewport,
+  gridSize: number = GRID_SIZE
+): GridLines => {
+  const { left, top, right, bottom } = getVisibleBounds(viewport);
+  const startX = Math.floor(left / gridSize) * gridSize;
+  const endX = Math.ceil(right / gridSize) * gridSize;
+  const startY = Math.floor(top / gridSize) * gridSize;
+  const endY = Math.ceil(bottom / gridSize) * gridSize;
+
+  const vertical: number[] = [];
+  for (let x = startX; x <= endX; x += gridSize) {
+    vertical.push(x);
+  }
+
+  const horizontal: number[] = [];
+  for (let y = startY; y <= endY; y += gridSize) {
+    horizontal.push(y);
+  }
+
+  return { vertical, horizontal, left, top, right, bottom };
+};
+
 export const getBounds = (points: number[]) => {
   if (points.length < 2) {
     return { minX: 0, minY: 0, maxX: 0, maxY: 0 };

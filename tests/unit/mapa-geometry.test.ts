@@ -4,8 +4,10 @@ import {
   ROTATE_HANDLE_OFFSET,
   ROTATION_STEP,
   getCentroid,
+  getGridLines,
   getMaxRadius,
   getRotationHandlePosition,
+  getVisibleBounds,
   rotatePoint,
   rotatePoints,
   snapTranslation,
@@ -162,5 +164,92 @@ describe("snapVertex", () => {
     expect(result.x).toBeCloseTo(40);
     expect(result.y).toBeCloseTo(0);
     expect(result.guides).toEqual([]);
+  });
+});
+
+describe("getVisibleBounds", () => {
+  it("devuelve el area del mapa con la vista inicial", () => {
+    const bounds = getVisibleBounds({
+      x: 0,
+      y: 0,
+      scale: 1,
+      width: 900,
+      height: 600,
+    });
+
+    expect(bounds).toEqual({ left: 0, top: 0, right: 900, bottom: 600 });
+  });
+
+  it("amplia el area visible al alejar el zoom", () => {
+    const bounds = getVisibleBounds({
+      x: 0,
+      y: 0,
+      scale: 0.5,
+      width: 900,
+      height: 600,
+    });
+
+    expect(bounds).toEqual({ left: 0, top: 0, right: 1800, bottom: 1200 });
+  });
+
+  it("sigue el paneo del stage", () => {
+    const bounds = getVisibleBounds({
+      x: -200,
+      y: -100,
+      scale: 1,
+      width: 900,
+      height: 600,
+    });
+
+    expect(bounds).toEqual({ left: 200, top: 100, right: 1100, bottom: 700 });
+  });
+});
+
+describe("getGridLines", () => {
+  it("cubre el area inicial con lineas cada 20px", () => {
+    const lines = getGridLines({
+      x: 0,
+      y: 0,
+      scale: 1,
+      width: 900,
+      height: 600,
+    });
+
+    expect(lines.vertical[0]).toBe(0);
+    expect(lines.vertical[lines.vertical.length - 1]).toBe(900);
+    expect(lines.horizontal[0]).toBe(0);
+    expect(lines.horizontal[lines.horizontal.length - 1]).toBe(600);
+    expect(lines.vertical.length).toBe(900 / GRID_SIZE + 1);
+    expect(lines.horizontal.length).toBe(600 / GRID_SIZE + 1);
+  });
+
+  it("se extiende al alejar el zoom", () => {
+    const lines = getGridLines({
+      x: 0,
+      y: 0,
+      scale: 0.5,
+      width: 900,
+      height: 600,
+    });
+
+    expect(lines.vertical[0]).toBe(0);
+    expect(lines.vertical[lines.vertical.length - 1]).toBe(1800);
+    expect(lines.horizontal[0]).toBe(0);
+    expect(lines.horizontal[lines.horizontal.length - 1]).toBe(1200);
+  });
+
+  it("se desplaza con el paneo", () => {
+    const lines = getGridLines({
+      x: -200,
+      y: -100,
+      scale: 1,
+      width: 900,
+      height: 600,
+    });
+
+    expect(lines.left).toBe(200);
+    expect(lines.vertical[0]).toBe(200);
+    expect(lines.top).toBe(100);
+    expect(lines.horizontal[0]).toBe(100);
   });
 });

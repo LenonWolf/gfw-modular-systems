@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Stage, Layer, Rect, Line, Circle } from "react-konva";
+import { Stage, Layer, Rect, Line, Circle, Shape as KonvaShape } from "react-konva";
 import Konva from "konva";
 import {
   FaArrowPointer,
@@ -14,11 +14,11 @@ import {
   FaTrash,
 } from "react-icons/fa6";
 import {
-  GRID_SIZE,
   ROTATE_HANDLE_OFFSET,
   ROTATION_STEP,
   SNAP_DISTANCE,
   getCentroid,
+  getGridLines,
   getMaxRadius,
   getRotationHandlePosition,
   rotatePoints,
@@ -41,19 +41,12 @@ type Shape = {
 
 const MAP_WIDTH = 900;
 const MAP_HEIGHT = 600;
+const GUIDE_EXTENT = 100000;
 
 const PRESET_SIZES = {
   square: { halfWidth: 50, halfHeight: 50 },
   triangle: { halfWidth: 60, halfHeight: 55 },
 } as const;
-
-const getPresetCenter = (kind: "square" | "triangle", x: number, y: number) => {
-  const { halfWidth, halfHeight } = PRESET_SIZES[kind];
-  return {
-    x: Math.min(MAP_WIDTH - halfWidth, Math.max(halfWidth, x)),
-    y: Math.min(MAP_HEIGHT - halfHeight, Math.max(halfHeight, y)),
-  };
-};
 
 const buildPresetPoints = (
   kind: "square" | "triangle",
@@ -125,15 +118,6 @@ export default function Mapa() {
     const pointer = stage.getRelativePointerPosition();
     if (!pointer) return null;
 
-    if (
-      pointer.x < 0 ||
-      pointer.x > MAP_WIDTH ||
-      pointer.y < 0 ||
-      pointer.y > MAP_HEIGHT
-    ) {
-      return null;
-    }
-
     const snapped = snapPoint({
       point: { x: pointer.x, y: pointer.y },
       others: shapes.map((shape) => shape.points),
@@ -145,8 +129,7 @@ export default function Mapa() {
   };
 
   const addPresetShape = (kind: "square" | "triangle", x: number, y: number) => {
-    const center = getPresetCenter(kind, x, y);
-    const points = buildPresetPoints(kind, center.x, center.y);
+    const points = buildPresetPoints(kind, x, y);
     const id = nextId.current++;
 
     setShapes((prev) => [...prev, { id, kind, points, fill: fillColor }]);
@@ -442,6 +425,7 @@ export default function Mapa() {
     const s = stage.scaleX();
     border.scale({ x: 1 / s, y: 1 / s });
     border.position({ x: -stage.x() / s, y: -stage.y() / s });
+    gridLayerRef.current?.batchDraw();
   };
 
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
@@ -542,8 +526,7 @@ export default function Mapa() {
 
   let presetPreview: number[] | null = null;
   if (cursorPos && (tool === "square" || tool === "triangle")) {
-    const center = getPresetCenter(tool, cursorPos.x, cursorPos.y);
-    presetPreview = buildPresetPoints(tool, center.x, center.y);
+    presetPreview = buildPresetPoints(tool, cursorPos.x, cursorPos.y);
   }
 
   const selectedShape =
@@ -553,17 +536,10 @@ export default function Mapa() {
     : null;
   const rotateHandle =
     selectedShape && rotateCenter
-      ? (() => {
-          const raw = getRotationHandlePosition(
-            selectedShape.points,
-            selectedShape.rotation ?? 0
-          );
-          const margin = 14;
-          return {
-            x: Math.min(MAP_WIDTH - margin, Math.max(margin, raw.x)),
-            y: Math.min(MAP_HEIGHT - margin, Math.max(margin, raw.y)),
-          };
-        })()
+      ? getRotationHandlePosition(
+          selectedShape.points,
+          selectedShape.rotation ?? 0
+        )
       : null;
 
   return (
@@ -607,45 +583,47 @@ export default function Mapa() {
               }
             }}
           >
-            <Layer ref={gridLayerRef} listening={false}>
-              {snapEnabled &&
-                Array.from(
-                  { length: Math.floor(MAP_WIDTH / GRID_SIZE) + 1 },
-                  (_, index) => (
-                    <Line
-                      key={`grid-v-${index}`}
-                      points={[
-                        index * GRID_SIZE,
-                        0,
-                        index * GRID_SIZE,
-                        MAP_HEIGHT,
-                      ]}
-                      stroke="#688f7d"
-                      strokeWidth={1}
-                      opacity={0.35}
-                      listening={false}
-                    />
-                  )
-                )}
-              {snapEnabled &&
-                Array.from(
-                  { length: Math.floor(MAP_HEIGHT / GRID_SIZE) + 1 },
-                  (_, index) => (
-                    <Line
-                      key={`grid-h-${index}`}
-                      points={[
-                        0,
-                        index * GRID_SIZE,
-                        MAP_WIDTH,
-                        index * GRID_SIZE,
-                      ]}
-                      stroke="#688f7d"
-                      strokeWidth={1}
-                      opacity={0.35}
-                      listening={false}
-                    />
-                  )
-                )}
+            <Layer
+              ref={gridLayerRef}
+              listening={false}
+              visible={snapEnabled}
+            >
+              <KonvaShape
+                sceneFunc={(context, shape) => {
+                  const stage = shape.getStage();
+                  if (!stage) return;
+
+                  const scale = stage.scaleX();
+                  const lines = getGridLines({
+                    x: stage.x(),
+                    y: stage.y(),
+                    scale,
+                    width: stage.width(),
+                    height: stage.height(),
+                  });
+
+                  context.save();
+                  context.beginPath();
+
+                  for (const x of lines.vertical) {
+                    context.moveTo(x, lines.top);
+                    context.lineTo(x, lines.bottom);
+                  }
+
+                  for (const y of lines.horizontal) {
+                    context.moveTo(lines.left, y);
+                    context.lineTo(lines.right, y);
+                  }
+
+                  context.setAttr(
+                    "strokeStyle",
+                    "rgba(104, 143, 125, 0.35)"
+                  );
+                  context.setAttr("lineWidth", 1 / scale);
+                  context.stroke();
+                  context.restore();
+                }}
+              />
             </Layer>
 
             <Layer>
@@ -706,8 +684,18 @@ export default function Mapa() {
                   key={`guide-${guide.orientation}-${index}`}
                   points={
                     guide.orientation === "v"
-                      ? [guide.position, 0, guide.position, MAP_HEIGHT]
-                      : [0, guide.position, MAP_WIDTH, guide.position]
+                      ? [
+                          guide.position,
+                          -GUIDE_EXTENT,
+                          guide.position,
+                          GUIDE_EXTENT,
+                        ]
+                      : [
+                          -GUIDE_EXTENT,
+                          guide.position,
+                          GUIDE_EXTENT,
+                          guide.position,
+                        ]
                   }
                   stroke="#688f7d"
                   strokeWidth={1.5}
