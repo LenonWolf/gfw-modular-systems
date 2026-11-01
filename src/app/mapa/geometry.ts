@@ -1,0 +1,254 @@
+export type Point = { x: number; y: number };
+
+export type Guide = {
+  orientation: "v" | "h";
+  position: number;
+};
+
+export const GRID_SIZE = 20;
+export const SNAP_DISTANCE = 10;
+export const ROTATION_STEP = Math.PI / 12;
+export const ROTATE_HANDLE_OFFSET = 28;
+
+export const getBounds = (points: number[]) => {
+  if (points.length < 2) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  }
+
+  let minX = points[0];
+  let maxX = points[0];
+  let minY = points[1];
+  let maxY = points[1];
+
+  for (let i = 2; i < points.length; i += 2) {
+    minX = Math.min(minX, points[i]);
+    maxX = Math.max(maxX, points[i]);
+    minY = Math.min(minY, points[i + 1]);
+    maxY = Math.max(maxY, points[i + 1]);
+  }
+
+  return { minX, minY, maxX, maxY };
+};
+
+export const getCentroid = (points: number[]): Point => {
+  const count = Math.floor(points.length / 2);
+  if (count === 0) return { x: 0, y: 0 };
+
+  let sumX = 0;
+  let sumY = 0;
+  for (let i = 0; i < points.length; i += 2) {
+    sumX += points[i];
+    sumY += points[i + 1];
+  }
+
+  return { x: sumX / count, y: sumY / count };
+};
+
+export const getMaxRadius = (points: number[], center: Point) => {
+  let radius = 0;
+  for (let i = 0; i < points.length; i += 2) {
+    const distance = Math.hypot(points[i] - center.x, points[i + 1] - center.y);
+    radius = Math.max(radius, distance);
+  }
+  return radius;
+};
+
+export const rotatePoint = (
+  point: Point,
+  center: Point,
+  angleRad: number
+): Point => {
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
+  const dx = point.x - center.x;
+  const dy = point.y - center.y;
+
+  return {
+    x: center.x + dx * cos - dy * sin,
+    y: center.y + dx * sin + dy * cos,
+  };
+};
+
+export const rotatePoints = (
+  points: number[],
+  center: Point,
+  angleRad: number
+) => {
+  const rotated: number[] = [];
+  for (let i = 0; i < points.length; i += 2) {
+    const point = rotatePoint(
+      { x: points[i], y: points[i + 1] },
+      center,
+      angleRad
+    );
+    rotated.push(point.x, point.y);
+  }
+  return rotated;
+};
+
+export const getRotationHandlePosition = (
+  points: number[],
+  rotation: number
+): Point => {
+  const center = getCentroid(points);
+  const radius = getMaxRadius(points, center) + ROTATE_HANDLE_OFFSET;
+  return rotatePoint({ x: center.x, y: center.y - radius }, center, rotation);
+};
+
+type AxisSnap = {
+  diff: number;
+  target: number;
+  fromShape: boolean;
+};
+
+type SnapOptions = {
+  points: number[];
+  dx: number;
+  dy: number;
+  others: number[][];
+  threshold: number;
+  enabled?: boolean;
+};
+
+export type SnapResult = {
+  dx: number;
+  dy: number;
+  guides: Guide[];
+};
+
+const pickClosest = (
+  current: AxisSnap | null,
+  candidate: AxisSnap
+): AxisSnap => {
+  if (!current || Math.abs(candidate.diff) < Math.abs(current.diff)) {
+    return candidate;
+  }
+  return current;
+};
+
+const findShapeSnap = (
+  moved: Point[],
+  others: number[][],
+  threshold: number,
+  axis: "x" | "y"
+): AxisSnap | null => {
+  let best: AxisSnap | null = null;
+
+  for (const other of others) {
+    for (let i = 0; i < other.length; i += 2) {
+      const target = axis === "x" ? other[i] : other[i + 1];
+
+      for (const point of moved) {
+        const value = axis === "x" ? point.x : point.y;
+        const diff = target - value;
+
+        if (Math.abs(diff) <= threshold) {
+          best = pickClosest(best, { diff, target, fromShape: true });
+        }
+      }
+    }
+  }
+
+  return best;
+};
+
+const findGridSnap = (
+  moved: Point[],
+  threshold: number,
+  axis: "x" | "y"
+): AxisSnap | null => {
+  if (moved.length === 0) return null;
+
+  let sum = 0;
+  for (const point of moved) {
+    sum += axis === "x" ? point.x : point.y;
+  }
+
+  const value = sum / moved.length;
+  const target = Math.round(value / GRID_SIZE) * GRID_SIZE;
+  const diff = target - value;
+
+  if (Math.abs(diff) > threshold) return null;
+
+  return { diff, target, fromShape: false };
+};
+
+const findAxisSnap = (
+  moved: Point[],
+  others: number[][],
+  threshold: number,
+  axis: "x" | "y"
+) => {
+  return (
+    findShapeSnap(moved, others, threshold, axis) ??
+    findGridSnap(moved, threshold, axis)
+  );
+};
+
+export const snapTranslation = ({
+  points,
+  dx,
+  dy,
+  others,
+  threshold,
+  enabled = true,
+}: SnapOptions): SnapResult => {
+  if (!enabled) {
+    return { dx, dy, guides: [] };
+  }
+
+  const moved: Point[] = [];
+  for (let i = 0; i < points.length; i += 2) {
+    moved.push({ x: points[i] + dx, y: points[i + 1] + dy });
+  }
+
+  const snapX = findAxisSnap(moved, others, threshold, "x");
+  const snapY = findAxisSnap(moved, others, threshold, "y");
+
+  const guides: Guide[] = [];
+  if (snapX?.fromShape) {
+    guides.push({ orientation: "v", position: snapX.target });
+  }
+  if (snapY?.fromShape) {
+    guides.push({ orientation: "h", position: snapY.target });
+  }
+
+  return {
+    dx: dx + (snapX?.diff ?? 0),
+    dy: dy + (snapY?.diff ?? 0),
+    guides,
+  };
+};
+
+type SnapVertexOptions = {
+  point: Point;
+  others: number[][];
+  threshold: number;
+  enabled?: boolean;
+};
+
+export type SnapVertexResult = Point & { guides: Guide[] };
+
+export const snapVertex = ({
+  point,
+  others,
+  threshold,
+  enabled = true,
+}: SnapVertexOptions): SnapVertexResult => {
+  const result = snapTranslation({
+    points: [point.x, point.y],
+    dx: 0,
+    dy: 0,
+    others,
+    threshold,
+    enabled,
+  });
+
+  return {
+    x: point.x + result.dx,
+    y: point.y + result.dy,
+    guides: result.guides,
+  };
+};
+
+export const snapPoint = snapVertex;
