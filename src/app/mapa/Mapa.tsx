@@ -1,11 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import Link from "next/link";
-import { Stage, Layer, Rect, Line, Circle, Shape as KonvaShape } from "react-konva";
+import { useRouter } from "next/navigation";
+import {
+  Stage,
+  Layer,
+  Rect,
+  Line,
+  Circle,
+  Text,
+  Shape as KonvaShape,
+} from "react-konva";
 import Konva from "konva";
 import {
   FaArrowPointer,
+  FaCircleInfo,
   FaDrawPolygon,
   FaMagnet,
   FaPen,
@@ -36,17 +53,16 @@ import {
   type Point,
   type Rect as GeometryRect,
 } from "./geometry";
-
-type ShapeKind = "line" | "square" | "triangle" | "polygon";
-type Tool = "select" | "line" | "square" | "triangle" | "polygon";
-
-type Shape = {
-  id: number;
-  kind: ShapeKind;
-  points: number[];
-  fill?: string;
-  rotation?: number;
-};
+import {
+  AREA_NAME_MAX_LENGTH,
+  createAreaRecord,
+  deleteArea,
+  listAreas,
+  shapeSnapshot,
+  updateAreaShape,
+  upsertArea,
+} from "./area-storage";
+import type { Shape, Tool } from "./types";
 
 const MAP_WIDTH = 900;
 const MAP_HEIGHT = 600;
@@ -121,10 +137,15 @@ const toolButtonClass = (active: boolean) =>
   }`;
 
 export default function Mapa() {
+  const router = useRouter();
   const stageRef = useRef<Konva.Stage>(null);
   const borderLayerRef = useRef<Konva.Layer>(null);
   const gridLayerRef = useRef<Konva.Layer>(null);
   const nextId = useRef(1);
+  const initializedAreasRef = useRef(false);
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const infoDialogRef = useRef<HTMLDialogElement>(null);
+  const areaNameInputRef = useRef<HTMLInputElement>(null);
 
   const marqueeStartRef = useRef<Point | null>(null);
   const marqueeRectRef = useRef<GeometryRect | null>(null);
@@ -147,6 +168,10 @@ export default function Mapa() {
   const [marquee, setMarquee] = useState<GeometryRect | null>(null);
   const [panMode, setPanMode] = useState(false);
   const [selectionRotation, setSelectionRotation] = useState(0);
+  const [infoDialogOpen, setInfoDialogOpen] = useState(false);
+  const [areaShapeId, setAreaShapeId] = useState<number | null>(null);
+  const [areaName, setAreaName] = useState("");
+  const [areaNameError, setAreaNameError] = useState("");
 
   const applySelection = useCallback((ids: number[]) => {
     const next = Array.from(new Set(ids));
@@ -154,6 +179,58 @@ export default function Mapa() {
     setSelectedIds(next);
     setSelectionRotation(0);
   }, []);
+
+  useEffect(() => {
+    if (initializedAreasRef.current) return;
+    initializedAreasRef.current = true;
+
+    const areas = listAreas();
+    if (areas.length === 0) return;
+
+    const loaded = areas.map((area) => ({
+      id: nextId.current++,
+      kind: area.shape.kind,
+      points: [...area.shape.points],
+      fill: area.shape.fill,
+      rotation: area.shape.rotation,
+      name: area.name,
+      areaId: area.id,
+    }));
+
+    setShapes(loaded);
+  }, []);
+
+  useEffect(() => {
+    if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+
+    const areaShapes = shapes.filter((shape) => shape.areaId);
+    if (areaShapes.length === 0) return;
+
+    persistTimerRef.current = setTimeout(() => {
+      for (const shape of areaShapes) {
+        updateAreaShape(shape.areaId!, shapeSnapshot(shape));
+      }
+    }, 350);
+
+    return () => {
+      if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+    };
+  }, [shapes]);
+
+  useEffect(() => {
+    const dialog = infoDialogRef.current;
+    if (!dialog) return;
+
+    if (infoDialogOpen && !dialog.open) {
+      dialog.showModal();
+      requestAnimationFrame(() => {
+        areaNameInputRef.current?.focus();
+        areaNameInputRef.current?.select();
+      });
+    } else if (!infoDialogOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [infoDialogOpen]);
 
   const getSnapThreshold = () =>
     SNAP_DISTANCE / (stageRef.current?.scaleX() ?? 1);
@@ -254,15 +331,20 @@ export default function Mapa() {
       applySelection([id]);
       setTool("select");
     },
-    [applySelection, fillColor]
+    [applySelection, fillColor, setDraftPoints, setTool]
   );
 
   const handleDeleteSelected = useCallback(() => {
     if (selectedIdsRef.current.length === 0) return;
     const ids = new Set(selectedIdsRef.current);
+
+    for (const shape of shapes) {
+      if (ids.has(shape.id) && shape.areaId) deleteArea(shape.areaId);
+    }
+
     setShapes((prev) => prev.filter((shape) => !ids.has(shape.id)));
     applySelection([]);
-  }, [applySelection]);
+  }, [applySelection, shapes]);
 
   const shapeDragOriginRef = useRef<{
     ids: number[];
@@ -712,6 +794,70 @@ export default function Mapa() {
     document.body.removeChild(link);
   };
 
+  const closeAreaInfo = () => {
+    setInfoDialogOpen(false);
+    setAreaNameError("");
+    setAreaShapeId(null);
+  };
+
+  const openAreaInfo = () => {
+    if (selectedIdsRef.current.length !== 1) return;
+
+    const shape = shapes.find(
+      (item) => item.id === selectedIdsRef.current[0]
+    );
+    if (!shape) return;
+
+    if (shape.areaId) {
+      router.push(`/mapa/areas/${encodeURIComponent(shape.areaId)}`);
+      return;
+    }
+
+    setAreaShapeId(shape.id);
+    setAreaName(shape.name ?? "");
+    setAreaNameError("");
+    setInfoDialogOpen(true);
+  };
+
+  const handleAreaNameSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (areaShapeId === null) return;
+
+    const shape = shapes.find((item) => item.id === areaShapeId);
+    if (!shape) {
+      setAreaNameError("La figura ya no está disponible.");
+      return;
+    }
+
+    const cleanName = areaName.trim();
+    if (!cleanName) {
+      setAreaNameError("Escribe un nombre para el área.");
+      areaNameInputRef.current?.focus();
+      return;
+    }
+
+    const record = createAreaRecord({
+      name: cleanName,
+      shape: shapeSnapshot(shape),
+    });
+    const result = upsertArea(record);
+    if (!result.ok) {
+      setAreaNameError(result.error);
+      return;
+    }
+
+    setShapes((prev) =>
+      prev.map((item) =>
+        item.id === shape.id
+          ? { ...item, name: record.name, areaId: record.id }
+          : item
+      )
+    );
+    setInfoDialogOpen(false);
+    setAreaShapeId(null);
+    router.push(`/mapa/areas/${encodeURIComponent(record.id)}`);
+  };
+
   useEffect(() => {
     const container = stageRef.current?.container();
     if (!container) return;
@@ -938,40 +1084,79 @@ export default function Mapa() {
                     : isHovered
                       ? 2
                       : 0;
+                const bounds = getBounds(shape.points);
+                const labelHeight = 32;
+                const labelX = bounds.minX + 6;
+                const labelY =
+                  (bounds.minY + bounds.maxY) / 2 - labelHeight / 2;
+                const labelWidth = Math.max(
+                  24,
+                  bounds.maxX - bounds.minX - 12
+                );
 
                 return (
-                  <Line
-                    key={shape.id}
-                    points={shape.points}
-                    closed={shape.kind !== "line"}
-                    fill={shape.kind === "line" ? undefined : shape.fill}
-                    stroke={strokeColor}
-                    strokeWidth={strokeWidth}
-                    hitStrokeWidth={20}
-                    shadowColor={isSelected ? "#113323" : undefined}
-                    shadowBlur={isSelected ? 8 : 0}
-                    listening={tool === "select" && !panMode}
-                    draggable={tool === "select" && !panMode}
-                    onMouseEnter={(e) => {
-                      if (panModeRef.current) return;
-                      setHoveredId(shape.id);
-                      const container = e.target.getStage()?.container();
-                      if (container) container.style.cursor = "move";
-                    }}
-                    onMouseLeave={(e) => {
-                      setHoveredId(null);
-                      const container = e.target.getStage()?.container();
-                      if (container) {
-                        container.style.cursor = panModeRef.current
-                          ? "grab"
-                          : "default";
-                      }
-                    }}
-                    onMouseDown={(e) => handleShapeMouseDown(shape, e)}
-                    onDragStart={() => handleShapeDragStart(shape)}
-                    onDragMove={(e) => handleShapeDragMove(shape.id, e)}
-                    onDragEnd={handleShapeDragEnd}
-                  />
+                  <Fragment key={shape.id}>
+                    <Line
+                      points={shape.points}
+                      closed={shape.kind !== "line"}
+                      fill={shape.kind === "line" ? undefined : shape.fill}
+                      stroke={strokeColor}
+                      strokeWidth={strokeWidth}
+                      hitStrokeWidth={20}
+                      shadowColor={isSelected ? "#113323" : undefined}
+                      shadowBlur={isSelected ? 8 : 0}
+                      listening={tool === "select" && !panMode}
+                      draggable={tool === "select" && !panMode}
+                      onMouseEnter={(e) => {
+                        if (panModeRef.current) return;
+                        setHoveredId(shape.id);
+                        const container = e.target.getStage()?.container();
+                        if (container) container.style.cursor = "move";
+                      }}
+                      onMouseLeave={(e) => {
+                        setHoveredId(null);
+                        const container = e.target.getStage()?.container();
+                        if (container) {
+                          container.style.cursor = panModeRef.current
+                            ? "grab"
+                            : "default";
+                        }
+                      }}
+                      onMouseDown={(e) => handleShapeMouseDown(shape, e)}
+                      onDragStart={() => handleShapeDragStart(shape)}
+                      onDragMove={(e) => handleShapeDragMove(shape.id, e)}
+                      onDragEnd={handleShapeDragEnd}
+                    />
+                    {shape.name && (
+                      <>
+                        <Rect
+                          x={labelX}
+                          y={labelY}
+                          width={labelWidth}
+                          height={labelHeight}
+                          fill="rgba(164, 244, 207, 0.9)"
+                          cornerRadius={4}
+                          listening={false}
+                        />
+                        <Text
+                          x={labelX}
+                          y={labelY}
+                          width={labelWidth}
+                          height={labelHeight}
+                          text={shape.name}
+                          fontSize={16}
+                          fontStyle="bold"
+                          fill="#113323"
+                          align="center"
+                          verticalAlign="middle"
+                          padding={4}
+                          wrap="word"
+                          ellipsis
+                          listening={false}
+                        />
+                      </>
+                    )}
+                  </Fragment>
                 );
               })}
 
@@ -1255,6 +1440,16 @@ export default function Mapa() {
           </button>
 
           <button
+            onClick={openAreaInfo}
+            disabled={selectedIds.length !== 1}
+            className={`${toolButtonClass(false)} disabled:cursor-not-allowed disabled:opacity-40`}
+            title="Añadir o abrir información del área"
+            aria-label="Información del área seleccionada"
+          >
+            <FaCircleInfo />
+          </button>
+
+          <button
             onClick={() => setSnapEnabled((enabled) => !enabled)}
             className={toolButtonClass(snapEnabled)}
             title={
@@ -1298,6 +1493,71 @@ export default function Mapa() {
       >
         Guardar PNG
       </button>
+
+      <dialog
+        ref={infoDialogRef}
+        aria-labelledby="area-name-title"
+        onClose={closeAreaInfo}
+        className="m-auto w-[min(92vw,460px)] rounded-2xl border border-forest bg-sage p-6 text-deep shadow-2xl backdrop:bg-deep/60"
+      >
+        <form onSubmit={handleAreaNameSubmit}>
+          <p className="font-mono text-xs uppercase tracking-widest">
+            Información del área
+          </p>
+          <h2 id="area-name-title" className="mt-2 text-2xl font-medium">
+            Nombre visible
+          </h2>
+          <p className="mt-3 text-sm leading-6">
+            Este nombre aparecerá sobre la figura y será el título de la página
+            del área.
+          </p>
+
+          <label className="mt-5 block text-sm font-medium">
+            Nombre del área
+            <input
+              ref={areaNameInputRef}
+              type="text"
+              required
+              maxLength={AREA_NAME_MAX_LENGTH}
+              value={areaName}
+              onChange={(event) => {
+                setAreaName(event.target.value);
+                if (areaNameError) setAreaNameError("");
+              }}
+              aria-invalid={Boolean(areaNameError)}
+              aria-describedby={areaNameError ? "area-name-error" : undefined}
+              className="mt-2 min-h-11 w-full rounded-lg border border-forest bg-mint px-3 py-2 text-sm text-deep"
+              placeholder="Ej. Recepción"
+            />
+          </label>
+
+          {areaNameError && (
+            <p
+              id="area-name-error"
+              role="alert"
+              className="mt-3 rounded-lg border border-deep bg-mint px-3 py-2 text-sm leading-6"
+            >
+              {areaNameError}
+            </p>
+          )}
+
+          <div className="mt-6 flex flex-wrap justify-end gap-3">
+            <button
+              type="button"
+              onClick={closeAreaInfo}
+              className="min-h-11 rounded-lg border border-forest px-4 py-2 text-sm font-medium transition-colors hover:bg-mint motion-reduce:transition-none"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="min-h-11 rounded-lg bg-forest px-4 py-2 text-sm font-medium text-mint transition-colors hover:bg-deep motion-reduce:transition-none"
+            >
+              Continuar
+            </button>
+          </div>
+        </form>
+      </dialog>
     </div>
   );
 }
