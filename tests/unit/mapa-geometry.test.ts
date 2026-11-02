@@ -3,11 +3,17 @@ import {
   GRID_SIZE,
   ROTATE_HANDLE_OFFSET,
   ROTATION_STEP,
+  clampPointToRect,
+  clampTranslationToBounds,
   getCentroid,
+  getCombinedBounds,
   getGridLines,
   getMaxRadius,
   getRotationHandlePosition,
   getVisibleBounds,
+  getVisibleRect,
+  pointsWithinRect,
+  rectIntersectsBounds,
   rotatePoint,
   rotatePoints,
   snapTranslation,
@@ -205,6 +211,20 @@ describe("getVisibleBounds", () => {
   });
 });
 
+describe("getVisibleRect", () => {
+  it("devuelve el rectangulo visible con la vista inicial", () => {
+    expect(
+      getVisibleRect({ x: 0, y: 0, scale: 1, width: 900, height: 600 })
+    ).toEqual({ x: 0, y: 0, width: 900, height: 600 });
+  });
+
+  it("sigue el paneo y el zoom del Stage", () => {
+    expect(
+      getVisibleRect({ x: -200, y: -100, scale: 2, width: 900, height: 600 })
+    ).toEqual({ x: 100, y: 50, width: 450, height: 300 });
+  });
+});
+
 describe("getGridLines", () => {
   it("cubre el area inicial con lineas cada 20px", () => {
     const lines = getGridLines({
@@ -251,5 +271,102 @@ describe("getGridLines", () => {
     expect(lines.vertical[0]).toBe(200);
     expect(lines.top).toBe(100);
     expect(lines.horizontal[0]).toBe(100);
+  });
+
+  it("recorta la rejilla al area de edicion", () => {
+    const lines = getGridLines(
+      { x: 0, y: 0, scale: 0.5, width: 900, height: 600 },
+      GRID_SIZE,
+      { x: 0, y: 0, width: 900, height: 600 }
+    );
+
+    expect(lines.left).toBe(0);
+    expect(lines.top).toBe(0);
+    expect(lines.right).toBe(900);
+    expect(lines.bottom).toBe(600);
+    expect(lines.vertical[0]).toBe(0);
+    expect(lines.vertical[lines.vertical.length - 1]).toBe(900);
+    expect(lines.horizontal[lines.horizontal.length - 1]).toBe(600);
+  });
+
+  it("no devuelve lineas cuando la vista queda fuera del area", () => {
+    const lines = getGridLines(
+      { x: -2000, y: 0, scale: 1, width: 900, height: 600 },
+      GRID_SIZE,
+      { x: 0, y: 0, width: 900, height: 600 }
+    );
+
+    expect(lines.vertical).toEqual([]);
+    expect(lines.horizontal).toEqual([]);
+  });
+});
+
+describe("limites de edicion", () => {
+  const mapRect = { x: 0, y: 0, width: 900, height: 600 };
+
+  it("recorta un punto al rectangulo del mapa", () => {
+    expect(clampPointToRect({ x: -10, y: 700 }, mapRect)).toEqual({
+      x: 0,
+      y: 600,
+    });
+    expect(clampPointToRect({ x: 450, y: 300 }, mapRect)).toEqual({
+      x: 450,
+      y: 300,
+    });
+  });
+
+  it("recorta una traslacion para mantener la figura dentro", () => {
+    const result = clampTranslationToBounds({
+      points: [0, 0, 100, 100],
+      dx: -50,
+      dy: 700,
+      rect: mapRect,
+    });
+
+    expect(result.dx).toBe(0);
+    expect(result.dy).toBe(500);
+  });
+
+  it("permite traslaciones que ya estan dentro", () => {
+    const result = clampTranslationToBounds({
+      points: [100, 100, 200, 200],
+      dx: 40,
+      dy: 30,
+      rect: mapRect,
+    });
+
+    expect(result).toEqual({ dx: 40, dy: 30 });
+  });
+
+  it("detecta si los puntos caben dentro del area", () => {
+    expect(pointsWithinRect([0, 0, 900, 600], mapRect)).toBe(true);
+    expect(pointsWithinRect([-1, 0, 900, 600], mapRect)).toBe(false);
+    expect(pointsWithinRect([0, 0, 901, 600], mapRect)).toBe(false);
+  });
+
+  it("detecta interseccion entre la marquesina y una figura", () => {
+    const bounds = { minX: 100, minY: 100, maxX: 200, maxY: 200 };
+
+    expect(
+      rectIntersectsBounds(
+        { x: 150, y: 150, width: 100, height: 100 },
+        bounds
+      )
+    ).toBe(true);
+    expect(
+      rectIntersectsBounds(
+        { x: 0, y: 0, width: 50, height: 50 },
+        bounds
+      )
+    ).toBe(false);
+  });
+
+  it("combina los limites de varias figuras", () => {
+    expect(
+      getCombinedBounds([
+        [10, 20, 30, 40],
+        [50, 5, 70, 80],
+      ])
+    ).toEqual({ minX: 10, minY: 5, maxX: 70, maxY: 80 });
   });
 });

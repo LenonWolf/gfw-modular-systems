@@ -1,5 +1,19 @@
 export type Point = { x: number; y: number };
 
+export type Rect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type Bounds = {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+};
+
 export type Guide = {
   orientation: "v" | "h";
   position: number;
@@ -45,11 +59,35 @@ export const getVisibleBounds = ({
   };
 };
 
+export const getVisibleRect = (viewport: Viewport): Rect => {
+  const bounds = getVisibleBounds(viewport);
+  return {
+    x: bounds.left,
+    y: bounds.top,
+    width: bounds.right - bounds.left,
+    height: bounds.bottom - bounds.top,
+  };
+};
+
 export const getGridLines = (
   viewport: Viewport,
-  gridSize: number = GRID_SIZE
+  gridSize: number = GRID_SIZE,
+  bounds?: Rect
 ): GridLines => {
-  const { left, top, right, bottom } = getVisibleBounds(viewport);
+  const visible = getVisibleBounds(viewport);
+  const left = bounds ? Math.max(visible.left, bounds.x) : visible.left;
+  const top = bounds ? Math.max(visible.top, bounds.y) : visible.top;
+  const right = bounds
+    ? Math.min(visible.right, bounds.x + bounds.width)
+    : visible.right;
+  const bottom = bounds
+    ? Math.min(visible.bottom, bounds.y + bounds.height)
+    : visible.bottom;
+
+  if (left > right || top > bottom) {
+    return { vertical: [], horizontal: [], left, top, right, bottom };
+  }
+
   const startX = Math.floor(left / gridSize) * gridSize;
   const endX = Math.ceil(right / gridSize) * gridSize;
   const startY = Math.floor(top / gridSize) * gridSize;
@@ -86,6 +124,89 @@ export const getBounds = (points: number[]) => {
   }
 
   return { minX, minY, maxX, maxY };
+};
+
+export const getCombinedBounds = (pointsList: number[][]): Bounds => {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let hasPoints = false;
+
+  for (const points of pointsList) {
+    if (points.length < 2) continue;
+
+    const bounds = getBounds(points);
+    minX = Math.min(minX, bounds.minX);
+    minY = Math.min(minY, bounds.minY);
+    maxX = Math.max(maxX, bounds.maxX);
+    maxY = Math.max(maxY, bounds.maxY);
+    hasPoints = true;
+  }
+
+  if (!hasPoints) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  }
+
+  return { minX, minY, maxX, maxY };
+};
+
+export const clampPointToRect = (point: Point, rect: Rect): Point => ({
+  x: Math.min(rect.x + rect.width, Math.max(rect.x, point.x)),
+  y: Math.min(rect.y + rect.height, Math.max(rect.y, point.y)),
+});
+
+export const rectIntersectsBounds = (rect: Rect, bounds: Bounds) =>
+  bounds.minX <= rect.x + rect.width &&
+  bounds.maxX >= rect.x &&
+  bounds.minY <= rect.y + rect.height &&
+  bounds.maxY >= rect.y;
+
+export const pointsWithinRect = (points: number[], rect: Rect) => {
+  const bounds = getBounds(points);
+  return (
+    bounds.minX >= rect.x &&
+    bounds.maxX <= rect.x + rect.width &&
+    bounds.minY >= rect.y &&
+    bounds.maxY <= rect.y + rect.height
+  );
+};
+
+export const clampTranslationToBounds = ({
+  points,
+  dx,
+  dy,
+  rect,
+}: {
+  points: number[];
+  dx: number;
+  dy: number;
+  rect: Rect;
+}) => {
+  const bounds = getBounds(points);
+  const width = bounds.maxX - bounds.minX;
+  const height = bounds.maxY - bounds.minY;
+
+  let nextDx = dx;
+  let nextDy = dy;
+
+  if (width <= rect.width) {
+    if (bounds.minX + dx < rect.x) {
+      nextDx = rect.x - bounds.minX;
+    } else if (bounds.maxX + dx > rect.x + rect.width) {
+      nextDx = rect.x + rect.width - bounds.maxX;
+    }
+  }
+
+  if (height <= rect.height) {
+    if (bounds.minY + dy < rect.y) {
+      nextDy = rect.y - bounds.minY;
+    } else if (bounds.maxY + dy > rect.y + rect.height) {
+      nextDy = rect.y + rect.height - bounds.maxY;
+    }
+  }
+
+  return { dx: nextDx, dy: nextDy };
 };
 
 export const getCentroid = (points: number[]): Point => {
