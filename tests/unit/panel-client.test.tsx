@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import Link from "next/link";
 import { CompanyLogo } from "@/components/onboarding/session-actions";
 import { CompanyPanel } from "@/components/panel/company-panel";
@@ -24,6 +24,13 @@ it("renders HTML-like module content as inert text", () => {
   fireEvent.click(screen.getByRole("button", { name: /Módulos informativos/ }));
   fireEvent.click(screen.getByRole("button", { name: /Bienvenida al recinto/ }));
   expect(screen.getByText(hostile)).toBeTruthy(); expect(document.querySelector("script")).toBeNull(); expect(document.querySelector("img")).toBeNull();
+});
+
+it("places the session action at the bottom of the sidebar and mobile menu, not in the header", () => {
+  render(<CompanyPanel identity={previewIdentity} resources={demoResources} sessionAction={<button type="button">Cerrar sesión</button>} companyLogo={<span>OE</span>} />);
+  expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Cerrar sesión" })).toBeNull();
+  expect(within(screen.getByRole("complementary")).getByRole("button", { name: "Cerrar sesión" })).toBeTruthy();
+  expect(document.querySelector("dialog")?.textContent).toContain("Cerrar sesión");
 });
 
 it("shows long identity text and falls back to initials after a private logo fails", () => {
