@@ -43,12 +43,24 @@ export function Icon({
     </svg>
   );
 }
-export function Brand({ inverse = false }: { inverse?: boolean }) {
+// el logo lleva al inicio por defecto; dentro de una sesion se le pasa el destino del panel
+export function Brand({
+  inverse = false,
+  href = "/",
+  label = "GFW Modular Systems, inicio",
+  onClick,
+}: {
+  inverse?: boolean;
+  href?: string;
+  label?: string;
+  onClick?: () => void;
+}) {
   return (
     <Link
-      href="/"
+      href={href}
+      onClick={onClick}
       className={`brand ${inverse ? "brand-inverse" : ""}`}
-      aria-label="GFW Modular Systems, inicio"
+      aria-label={label}
     >
       <span className="brand-mark">
         <Icon name="layers" />

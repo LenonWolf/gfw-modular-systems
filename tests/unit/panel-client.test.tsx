@@ -35,3 +35,25 @@ it("shows long identity text and falls back to initials after a private logo fai
   fireEvent.error(screen.getByRole("img", { name: `Logo de ${company}` }));
   expect(screen.getByLabelText(`Identidad de ${company}`)).toBeTruthy();
 });
+
+it("el logo del panel lleva al panel y no a la pagina de bienvenida", () => {
+  render(<CompanyPanel identity={previewIdentity} resources={demoResources} sessionAction={<Link href="/">Cerrar</Link>} companyLogo={<span>OE</span>} />);
+  const logo = screen.getByRole("link", { name: "GFW Modular Systems, ir al panel" });
+  expect(logo.getAttribute("href")).toBe("/panel");
+  expect(screen.queryByRole("link", { name: "GFW Modular Systems, inicio" })).toBeNull();
+});
+
+it("el logo regresa a la seccion Resumen aunque se este en otra", () => {
+  render(<CompanyPanel identity={previewIdentity} resources={demoResources} sessionAction={<Link href="/">Cerrar</Link>} companyLogo={<span>OE</span>} />);
+  fireEvent.click(screen.getAllByRole("button", { name: /Bit[aá]cora/ })[0]);
+  expect(screen.getByRole("heading", { level: 1, name: /Bit[aá]cora/ })).toBeTruthy();
+  const logo = screen.getByRole("link", { name: "GFW Modular Systems, ir al panel" });
+  logo.addEventListener("click", (e) => e.preventDefault()); // jsdom no implementa la navegacion real
+  fireEvent.click(logo);
+  expect(screen.getByRole("heading", { level: 1, name: "Resumen" })).toBeTruthy();
+});
+
+it("en la demostracion el logo se queda en la demostracion", () => {
+  panel(demoResources);
+  expect(screen.getByRole("link", { name: /inicio de la demostración del panel/ }).getAttribute("href")).toBe("/preview/panel");
+});

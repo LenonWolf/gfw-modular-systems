@@ -101,7 +101,7 @@ function PanelContent({ identity, resources, preview, sessionAction, companyLogo
   }
   return <div className="min-h-svh bg-sage text-deep lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
     <aside className="sticky top-0 hidden h-svh flex-col bg-deep p-6 text-mint lg:flex">
-      <Brand inverse /><p className={`${small} mt-12 mb-5 text-mint`}>Espacio de trabajo</p><Navigation section={section} navigate={navigate} />
+      <Brand inverse href={preview ? "/preview/panel" : "/panel"} label={preview ? "GFW Modular Systems, inicio de la demostración del panel" : "GFW Modular Systems, ir al panel"} onClick={() => navigate("overview")} /><p className={`${small} mt-12 mb-5 text-mint`}>Espacio de trabajo</p><Navigation section={section} navigate={navigate} />
       <div className="mt-auto border-t border-mint/30 pt-5"><p className="break-words text-sm font-medium">{identity.company}</p><p className="mt-2 text-xs leading-6">Sistema modular<br />Seguridad por diseño.</p></div>
     </aside>
     <div className="min-w-0">
