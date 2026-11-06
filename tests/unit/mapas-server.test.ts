@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ account: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), update: vi.fn(), transaction: vi.fn() }));
+vi.mock("@/lib/server/session", () => ({ authorizedAccount: mocks.account }));
+vi.mock("@/lib/prisma", () => ({ default: { mapa: { findFirst: mocks.findFirst, create: mocks.create }, $transaction: mocks.transaction } }));
+import { crearMapa, obtenerMapa, actualizarMapa, mapaResponse } from "@/lib/server/mapas";
+import { mapaSchema } from "@/lib/validation/mapas";
+const id = "baee1f04-46db-4b96-8709-7140acd98a24";
+const input = { nombre: "Planta", figuras: [{ tipo: "LINEA", vertices: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }] };
+function request(value: unknown, origin = "http://localhost:3000") {
+  return new Request("http://localhost:3000/api/mapas", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(value) });
+}
+beforeEach(() => {
+  vi.resetAllMocks(); process.env.NEXTAUTH_URL = "http://localhost:3000";
+  mocks.account.mockResolvedValue({ empresa: { idEmp: "empresa-sesion" } });
+  mocks.transaction.mockImplementation((fn) => fn({ mapa: { findFirst: mocks.findFirst, updateMany: mocks.updateMany, update: mocks.update }, figura: { deleteMany: mocks.deleteMany } }));
+});
+describe("backend de mapas", () => {
+  it("rechaza peticiones sin sesión antes de consultar mapas", async () => {
+    mocks.account.mockResolvedValue(null);
+    const response = await mapaResponse(() => obtenerMapa(id));
+    expect(response.status).toBe(401); expect(mocks.findFirst).not.toHaveBeenCalled();
+  });
+  it("limita la consulta a la empresa de la sesión y devuelve 404", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+    await expect(obtenerMapa(id)).rejects.toMatchObject({ status: 404 });
+    expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ idMapa: id, idEmp: "empresa-sesion" });
+  });
+  it("crea figuras sin área usando una escritura anidada", async () => {
+    await crearMapa(request(input));
+    const data = mocks.create.mock.calls[0][0].data;
+    expect(data.idEmp).toBe("empresa-sesion");
+    expect(data.figuras.create[0]).not.toHaveProperty("area");
+  });
+  it("rechaza origen externo y campos de propiedad enviados por cliente", async () => {
+    await expect(crearMapa(request(input, "https://externo.test"))).rejects.toMatchObject({ status: 403 });
+    expect(mapaSchema.safeParse({ ...input, idEmp: "otra" }).success).toBe(false);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("rechaza una versión antigua sin borrar figuras", async () => {
+    mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 0 });
+    await expect(actualizarMapa(request({ ...input, version: 1 }), id)).rejects.toMatchObject({ status: 409 });
+    expect(mocks.deleteMany).not.toHaveBeenCalled();
+  });
+  it("reemplaza el conjunto y aumenta la versión dentro de la transacción", async () => {
+    mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 1 });
+    await actualizarMapa(request({ ...input, version: 2 }), id);
+    expect(mocks.updateMany.mock.calls[0][0].where).toEqual({ idMapa: id, idEmp: "empresa-sesion", version: 2 });
+    expect(mocks.updateMany.mock.calls[0][0].data.version).toEqual({ increment: 1 });
+    expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { idMapa: id } });
+    expect(mocks.update).toHaveBeenCalled();
+  });
+  it("valida geometría, límites e imágenes", () => {
+    expect(mapaSchema.safeParse(input).success).toBe(true);
+    expect(mapaSchema.safeParse({ ...input, ancho: 0 }).success).toBe(false);
+    expect(mapaSchema.safeParse({ ...input, imagenMapa: "data:image/png;base64,xxx" }).success).toBe(false);
+    expect(mapaSchema.safeParse({ ...input, figuras: [{ ...input.figuras[0], tipo: "POLIGONO" }] }).success).toBe(false);
+  });
+});
