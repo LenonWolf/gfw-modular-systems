@@ -31,7 +31,7 @@ export const areaRecordSchema = z.object({
   id: z.string().min(1).max(100),
   name: z.string().trim().min(1).max(AREA_NAME_MAX_LENGTH),
   description: z.string().max(AREA_DESCRIPTION_MAX_LENGTH),
-  imageDataUrl: imageDataUrlSchema.nullable(),
+  imageDataUrl: z.union([imageDataUrlSchema, z.string().regex(/^\/api\/mapas\/imagen\?path=[a-zA-Z0-9%_.-]+$/)]).nullable(),
   shape: areaShapeSchema,
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
