@@ -50,8 +50,10 @@ model Administrador {
   secretoMFA       String?
   intentosFallidos Int       @default(0)
   bloqueadoHasta   DateTime?
+  credencialesActualizadasEn DateTime @default(now())
 
   bitacoras        Bitacora[]
+  RecuperacionContrasenia RecuperacionContrasenia[]
 }
 
 model Bitacora {
@@ -126,4 +128,29 @@ model Area {
   imagen      String? // Ruta en Supabase.
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+model LimiteTasa {
+  clave   String
+  ventana DateTime
+  conteo  Int      @default(0)
+
+  @@id([clave, ventana])
+}
+
+model RecuperacionContrasenia {
+  idRec         String        @id @db.Uuid
+  idAdmin       String        @db.Uuid
+  idFlujo       String        @unique
+  codigoHash    String
+  expiraEn      DateTime
+  intentos      Int           @default(0)
+  ultimoEnvio   DateTime      @default(now())
+  tokenHash     String?       @unique
+  tokenExpiraEn DateTime?
+  usadoEn       DateTime?
+  creadoEn      DateTime      @default(now())
+  Administrador Administrador @relation(fields: [idAdmin], references: [idAdmin], onDelete: Cascade)
+
+  @@index([idAdmin, creadoEn])
 }
