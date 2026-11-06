@@ -25,6 +25,6 @@ export default async function PanelPage() {
     name: account.nombreAdmin,
     email: account.correoAdmin,
     role: account.rolAdmin === "ADMIN_EMPRESA" ? "Administrador de empresa" : account.rolAdmin === "SUPERADMIN" ? "Superadministrador" : "Operador",
-  }} resources={demoResources} sessionAction={<LogoutButton />}
+  }} resources={demoResources} sessionAction={<LogoutButton inverse />}
     companyLogo={<CompanyLogo name={empresa.razonSocial} available={Boolean(empresa.logo)} />} />;
 }
