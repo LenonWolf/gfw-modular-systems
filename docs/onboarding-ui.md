@@ -1,6 +1,8 @@
 # UI pública de GFW
 
-Rutas: `/` (Welcome), `/sign-up` (empresa y administrador principal) y `/log-in` (acceso de demostración).
+> El registro y acceso ya están conectados al backend. La configuración y los pendientes reales se describen en [auth-integration.md](auth-integration.md). Las secciones de demostración de este documento son el alcance histórico de la UI inicial.
+
+Rutas: `/` (Welcome), `/sign-up` (empresa y administrador principal), `/log-in` (acceso real) y `/panel` (empresa y cuenta protegidas).
 
 ## Diseño y mantenimiento
 
@@ -27,4 +29,4 @@ Antes de integrar backend se necesitan validación autoritativa, unicidad, verif
 - `npm run lint`, `npx next typegen`, `npx tsc --noEmit` y `npm run build`.
 - `npm run dev`: servidor local.
 
-Se alineó ESLint con Next 16 y se instaló Vitest 4.1.11. La auditoría de dependencias de producción no reportó vulnerabilidades. La auditoría completa aún reporta cinco entradas altas en la cadena de herramientas de ESLint (`braces` → `micromatch` → `fast-glob` → plugin/config Next); la sugerencia automática baja a presets Next 14 incompatibles con la configuración actual, por lo que no se aplicó. No hay una corrección publicada para `braces` en el registro consultado. No se afirma que el proyecto esté libre de vulnerabilidades.
+Las versiones y resultados de auditoría vigentes de la integración se documentan en [auth-integration.md](auth-integration.md). El lockfile conserva las versiones verificadas; no se aplican cambios mayores mediante `npm audit fix --force`.

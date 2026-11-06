@@ -40,7 +40,7 @@ export function manejarError(error: unknown) {
     }
 
     // cualquier otra cosa se mandara detalles a los logs del servidor
-    console.error("[ERROR]", error);
+    console.error("[ERROR]", { type: error instanceof Error ? error.name : "UnknownError" });
     return NextResponse.json({error: "Error interno del servidor"}, {status: 500});
 }
 

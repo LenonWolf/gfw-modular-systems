@@ -1,5 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
 
+test.beforeEach(async ({page}) => {
+  await page.route("**/api/auth/registro", route => route.fulfill({status:201,contentType:"application/json",body:'{"ok":true}'}));
+  await page.route("**/api/auth/providers", route => route.fulfill({contentType:"application/json",body:JSON.stringify({credentials:{id:"credentials",name:"Credenciales",type:"credentials",signinUrl:"/api/auth/signin/credentials",callbackUrl:"/api/auth/callback/credentials"}})}));
+  await page.route("**/api/auth/csrf", route => route.fulfill({contentType:"application/json",body:'{"csrfToken":"test-only"}'}));
+  await page.route("**/api/auth/callback/credentials", route => route.fulfill({status:401,contentType:"application/json",body:JSON.stringify({url:"http://127.0.0.1:3000/log-in?error=CredentialsSignin"})}));
+  await page.route("**/api/auth/session", route => route.fulfill({contentType:"application/json",body:'null'}));
+});
+
 async function company(page: Page) {
   await page.locator("#razonSocial").fill("Empresa de prueba");
   await page.locator("#correoEmp").fill("demo@example.com");
@@ -23,7 +31,25 @@ async function png(page: Page, width = 20, height = 20, format = "image/png") {
   return Buffer.from(data,"base64");
 }
 
-test("navigation, required errors, registration and login without persistence", async ({ page }) => {
+test("registration handles server field errors, conflicts and non-JSON outages",async({page})=>{
+  await page.goto("/sign-up");await company(page);await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
+  await page.route("**/api/auth/registro",route=>route.fulfill({status:400,contentType:"application/json",body:'{"error":"Datos inválidos","campos":["rfc"]}'}));
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("#rfc-error")).toBeVisible();await expect(page.locator("#rfc")).toBeFocused();
+  await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
+  await page.route("**/api/auth/registro",route=>route.fulfill({status:409,contentType:"application/json",body:'{"error":"private details"}'}));
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("main").getByRole("alert")).toContainText("No se pudo completar");await expect(page.locator("#contraseniaAdmin")).toHaveValue("");
+  await admin(page);await page.route("**/api/auth/registro",route=>route.fulfill({status:503,contentType:"text/html",body:'private error'}));
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("main").getByRole("alert")).toContainText("El servicio no está disponible");await expect(page.getByRole("status")).toHaveCount(0);
+});
+
+test("pending registration blocks duplicate requests and anonymous panel stays protected",async({page})=>{
+  await page.goto("/sign-up");await company(page);await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
+  let requests=0;await page.route("**/api/auth/registro",async route=>{requests++;await new Promise(resolve=>setTimeout(resolve,150));await route.fulfill({status:201,contentType:"application/json",body:'{"ok":true}'});});
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.getByRole("status")).toContainText("Empresa y cuenta creadas");expect(requests).toBe(1);
+  await page.goto("/panel");await expect(page).toHaveURL("/log-in");await expect(page.getByRole("heading",{name:"Iniciar sesión."})).toBeVisible();
+});
+
+test("navigation, real request contracts and no web storage persistence", async ({ page }) => {
   const transmitted: string[]=[];
   page.on("request", (r) => { const data=r.url()+(r.postData()??""); if (/demo%40|demo@example|Una.frase.ficticia/.test(data)) transmitted.push(data); });
   await page.goto("/");
@@ -38,8 +64,8 @@ test("navigation, required errors, registration and login without persistence", 
   await expect(page.locator("#razonSocial")).toHaveValue("Empresa de prueba");
   await page.getByRole("button",{name:"Continuar"}).click();
   await admin(page);
-  await page.getByRole("button",{name:"Validar registro"}).click();
-  await expect(page.getByRole("status")).toContainText("no se ha creado");
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
+  await expect(page.getByRole("status")).toContainText("Ya puedes iniciar sesión");
   await expect(page.locator("#contraseniaAdmin")).toHaveValue("");
   await page.getByRole("link",{name:"Inicia sesión",exact:true}).click();
   await expect(page).toHaveURL("/log-in");
@@ -48,9 +74,9 @@ test("navigation, required errors, registration and login without persistence", 
   await page.locator("#contraseniaAdmin").fill("x");
   await page.getByRole("button",{name:"Mostrar contraseña",exact:true}).click();
   await expect(page.locator("#contraseniaAdmin")).toHaveAttribute("type","text");
-  await page.getByRole("button",{name:"Validar acceso"}).click();
-  await expect(page.getByRole("status")).toContainText("no verifica credenciales");
-  expect(transmitted).toEqual([]);
+  await page.getByRole("button",{name:"Iniciar sesión"}).click();
+  await expect(page.locator("main").getByRole("alert")).toContainText("No pudimos iniciar sesión");
+  expect(transmitted.every((url) => url.includes("/api/auth/registro") || url.includes("/api/auth/callback/credentials"))).toBe(true);
   expect(await page.evaluate(() => ({ local:localStorage.length, session:sessionStorage.length }))).toEqual({local:0,session:0});
   await page.getByRole("link",{name:"Volver al inicio"}).click();
   await expect(page).toHaveURL("/");
@@ -64,14 +90,14 @@ test("state dependency and password mismatch", async ({ page }) => {
   await expect(page.locator("#municipioEmp")).toHaveAttribute("aria-invalid","true");
   await company(page); await page.getByRole("button",{name:"Continuar"}).click(); await admin(page);
   await page.locator("#confirmarContrasenia").fill("no coincide");
-  await page.getByRole("button",{name:"Validar registro"}).click();
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
   await expect(page.locator("#confirmarContrasenia-error")).toContainText("no coinciden");
   await expect(page.getByRole("status")).toHaveCount(0);
 });
 
 test("registration strength meter follows typing and login gives clear guidance", async ({ page }) => {
   await page.goto("/log-in");
-  await page.getByRole("button", { name: "Validar acceso" }).click();
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
   await expect(page.locator("#correoAdmin-error")).toContainText("Ingresa el correo de tu cuenta.");
   await expect(page.locator("#contraseniaAdmin-error")).toContainText("Ingresa tu contraseña para continuar.");
   await page.locator("#correoAdmin").fill("invalid");
@@ -80,29 +106,40 @@ test("registration strength meter follows typing and login gives clear guidance"
   await page.getByRole("button", { name: "Continuar" }).click();
   const meter = page.getByRole("meter", { name: "Fortaleza de la contraseña" });
   await expect(meter).toHaveAttribute("aria-valuenow", "0");
-  await page.locator("#contraseniaAdmin").fill("una frase larga");
+  await expect(page.locator("#password-strength li")).toHaveCount(4);
+  await expect(page.locator("main")).not.toContainText(/bytes|UTF-8/);
+  await page.locator("#contraseniaAdmin").fill("a");
   await expect(meter).toHaveAttribute("aria-valuenow", "1");
-  await page.locator("#contraseniaAdmin").fill("Una frase larga");
+  await page.locator("#contraseniaAdmin").fill("aA");
   await expect(meter).toHaveAttribute("aria-valuenow", "2");
-  await page.locator("#contraseniaAdmin").fill("Una frase larga 1");
+  await page.locator("#contraseniaAdmin").fill("aA1");
   await expect(meter).toHaveAttribute("aria-valuenow", "3");
-  await page.locator("#contraseniaAdmin").fill("Una frase larga 1!");
+  await page.locator("#contraseniaAdmin").fill("aA1!");
   await expect(meter).toHaveAttribute("aria-valuenow", "4");
-  await expect(meter).toHaveAttribute("aria-valuetext", /Fuerte/);
+  await expect(meter).toHaveAttribute("aria-valuetext", /Fuerte\. 4 de 4 requisitos/);
+  await page.locator("#contraseniaAdmin").blur();
+  await expect(page.locator("#contraseniaAdmin-error")).toContainText("Usa al menos 15 caracteres.");
+  await expect(meter).toHaveAttribute("aria-valuenow", "4");
+  await page.locator("#contraseniaAdmin").fill("Aa1!" + "x".repeat(69));
+  await page.locator("#contraseniaAdmin").blur();
+  await expect(page.locator("#contraseniaAdmin-error")).toContainText("demasiado larga");
+  await expect(page.locator("main")).not.toContainText(/bytes|UTF-8/);
+  await expect(meter).toHaveAttribute("aria-valuenow", "4");
+  await page.locator("#contraseniaAdmin").fill("1");
+  await expect(meter).toHaveAttribute("aria-valuenow", "1");
   await page.locator("#contraseniaAdmin").fill("");
   await expect(meter).toHaveAttribute("aria-valuenow", "0");
 });
 
-test("untrusted text remains inert and repeated submission cannot reuse cleared passwords", async ({ page }) => {
+test("untrusted text remains inert and confirmed registration locks repeated submissions", async ({ page }) => {
   await page.goto("/sign-up"); await company(page);
   await page.locator("#razonSocial").fill('<img src=x onerror="window.untrusted=true">');
   await page.getByRole("button",{name:"Continuar"}).click(); await admin(page);
-  await page.getByRole("button",{name:"Validar registro"}).click();
-  await expect(page.getByRole("status")).toContainText("Datos validados");
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
+  await expect(page.getByRole("status")).toContainText("Empresa y cuenta creadas");
   expect(await page.evaluate(()=>Reflect.get(window,"untrusted"))).toBeUndefined();
-  await page.getByRole("button",{name:"Validar registro"}).click();
-  await expect(page.getByRole("status")).toHaveCount(0);
-  await expect(page.locator("#contraseniaAdmin")).toHaveAttribute("aria-invalid","true");
+  await expect(page.getByRole("button",{name:"Crear empresa y cuenta"})).toBeDisabled();
+  await expect(page.locator("#contraseniaAdmin")).toHaveValue("");
 });
 
 test("logo decoding, rejection, remove and complete registration with logo", async ({ page }) => {
@@ -124,8 +161,8 @@ test("logo decoding, rejection, remove and complete registration with logo", asy
   await file.setInputFiles({name:"logo.png",mimeType:"image/png",buffer});
   await expect(page.getByAltText("Vista previa del logo")).toBeVisible();
   await page.getByRole("button",{name:"Continuar"}).click(); await admin(page);
-  await page.getByRole("button",{name:"Validar registro"}).click();
-  await expect(page.getByRole("status")).toContainText("Datos validados");
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
+  await expect(page.getByRole("status")).toContainText("Empresa y cuenta creadas");
 });
 
 test("file limits and competing selections", async ({ page }) => {
@@ -150,7 +187,7 @@ test("no JavaScript means no native submission", async ({ browser }) => {
   const context=await browser.newContext({javaScriptEnabled:false}); const page=await context.newPage();
   await page.goto("http://127.0.0.1:3000/log-in");
   await expect(page.locator("#correoAdmin")).toBeDisabled();
-  await expect(page.getByRole("button",{name:"Validar acceso"})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Iniciar sesión"})).toBeDisabled();
   expect(await page.locator("body").innerText()).toContain("Activa JavaScript para validar"); await context.close();
 });
 
@@ -177,7 +214,7 @@ test("responsive pages, no excess scroll and saved previews", async ({ page }) =
 test("brand contrast, focus, dark preference and touch controls", async ({ page }) => {
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
   await page.goto("/log-in");
-  await page.getByRole("button",{name:"Validar acceso"}).click();
+  await page.getByRole("button",{name:"Iniciar sesión"}).click();
   await expect(page.locator("#correoAdmin")).toBeFocused();
   const checks=await page.evaluate(()=>{
     const rgb=(color:string)=>color.match(/[\d.]+/g)!.slice(0,3).map(Number);

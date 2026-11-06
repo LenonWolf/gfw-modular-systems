@@ -23,21 +23,21 @@ describe("Catálogo geográfico", () => {
   });
 });
 describe("Text and email", () => {
-  it.each([2, 200])("accepts company name boundary %i", (n) => expect(companySchema.safeParse({ ...company, razonSocial: "Á".repeat(n) }).success).toBe(true));
-  it.each([0, 1, 201])("rejects company name boundary %i", (n) => expect(companySchema.safeParse({ ...company, razonSocial: "a".repeat(n) }).success).toBe(false));
-  it.each([2, 120])("accepts activity and name boundary %i", (n) => {
+  it.each([2, 150])("accepts company name boundary %i", (n) => expect(companySchema.safeParse({ ...company, razonSocial: "Á".repeat(n) }).success).toBe(true));
+  it.each([0, 1, 151])("rejects company name boundary %i", (n) => expect(companySchema.safeParse({ ...company, razonSocial: "a".repeat(n) }).success).toBe(false));
+  it.each([2, 100])("accepts activity and name boundary %i", (n) => {
     expect(companySchema.safeParse({ ...company, giro: "é".repeat(n) }).success).toBe(true);
     expect(adminSchema.safeParse({ ...admin, nombreAdmin: "é".repeat(n) }).success).toBe(true);
   });
   it("rejects excessive and empty input, controls and bidi", () => {
-    for (const value of [" ", "\t", "Nombre\u202e", "N\u0000ombre", "a".repeat(121)]) expect(adminSchema.safeParse({ ...admin, nombreAdmin: value }).success).toBe(false);
+    for (const value of [" ", "\t", "Nombre\u202e", "N\u0000ombre", "a".repeat(101)]) expect(adminSchema.safeParse({ ...admin, nombreAdmin: value }).success).toBe(false);
   });
   it("keeps punctuation and normalizes decomposed accents", () => {
     expect(adminSchema.parse(admin).nombreAdmin).toBe("María O'Connor");
     expect(companySchema.parse({ ...company, razonSocial: "  Jose\u0301 & Asociados  " }).razonSocial).toBe("José & Asociados");
   });
-  it("validates emails, preserves local part and accepts same corporate/admin address", () => {
-    expect(emailSchema.parse(" Name@EXAMPLE.COM ")).toBe("Name@example.com");
+  it("validates emails, normalizes casing and accepts same corporate/admin address", () => {
+    expect(emailSchema.parse(" Name@EXAMPLE.COM ")).toBe("name@example.com");
     for (const value of ["no-email", "a @example.com", "a@", "a\n@example.com", "a".repeat(255) + "@example.com"]) expect(emailSchema.safeParse(value).success).toBe(false);
     expect(companySchema.safeParse(company).success && adminSchema.safeParse(admin).success).toBe(true);
   });
@@ -48,7 +48,8 @@ describe("RFC format only", () => {
   it("normalizes casing and external whitespace", () => expect(companySchema.parse({ ...company, rfc: " abc200101ab1 " }).rfc).toBe("ABC200101AB1"));
 });
 describe("Passwords", () => {
-  it.each([[14, false], [15, true], [128, true], [129, false]] as const)("enforces Unicode boundary %i", (n, valid) => expect(passwordSchema.safeParse("A1!" + "🔒".repeat(n - 3)).success).toBe(valid));
+  it.each([[14, false], [15, true], [72, true], [73, false]] as const)("enforces character/byte boundary %i", (n, valid) => expect(passwordSchema.safeParse("Aa1!" + "x".repeat(n - 4)).success).toBe(valid));
+  it("checks UTF-8 bytes independently of code points", () => {expect(passwordSchema.safeParse("Aa1!" + "\u00e9".repeat(34)).success).toBe(true);expect(passwordSchema.safeParse("Aa1!" + "\u00e9".repeat(35)).success).toBe(false);});
   it.each(["una frase larga 123!", "Una frase larga sin números!", "Una frase larga 123"])("rejects missing character requirements: %s", (value) => expect(passwordSchema.safeParse(value).success).toBe(false));
   it("uses helpful login messages without changing registration email copy", () => {
     const result = loginSchema.safeParse({ correoAdmin: "invalid", contraseniaAdmin: "" });

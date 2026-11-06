@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "GFW — Una nueva perspectiva",
-    template: "%s | GFW Modular Systems",
+    default: "SCRE — Una nueva perspectiva",
+    template: "%s | SCRE Sistema Modular",
   },
   description:
     "Una plataforma modular con perspectiva geográfica y seguridad por diseño para tu organización.",

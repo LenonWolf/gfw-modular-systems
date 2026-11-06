@@ -20,6 +20,10 @@ import {
 import { validateLogo } from "@/lib/validation/logo";
 import { Icon } from "./visuals";
 import { PasswordStrength } from "./password-strength";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { signIn, getSession } from "next-auth/react";
+import { registerAccount, RegistrationFailure } from "@/lib/client/registration";
 
 const subscribe = () => () => {};
 const useHydrated = () =>
@@ -161,7 +165,7 @@ function DemoNote() {
     <>
       <p className="demo-note">
         <Icon name="shield" />
-        <span>Demostración: no se crearán cuentas ni se iniciará sesión.</span>
+        <span>Tu acceso es personal. Mantén tu contraseña en privado.</span>
       </p>
       <noscript>
         <p className="error-summary">
@@ -180,12 +184,13 @@ function Result({ registration = false }: { registration?: boolean }) {
         <Icon name="check" />
       </span>
       <div>
-        <strong>{registration ? "Datos validados" : "Formato validado"}</strong>
+        <strong>{registration ? "Empresa y cuenta creadas" : "Sesión iniciada"}</strong>
         <p>
           {registration
-            ? "En esta demostración no se ha creado la empresa ni la cuenta."
-            : "Esta demostración no verifica credenciales ni inicia sesión."}
+            ? "Ya puedes iniciar sesión con tu cuenta de administrador."
+            : "Tu cuenta está lista."}
         </p>
+        {registration && <Link href="/log-in" className="mt-3 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Ir a iniciar sesión</Link>}
       </div>
     </div>
   );
@@ -193,6 +198,7 @@ function Result({ registration = false }: { registration?: boolean }) {
 
 export function LoginForm() {
   const hydrated = useHydrated();
+  const router = useRouter();
   const [values, setValues] = useState({
     correoAdmin: "",
     contraseniaAdmin: "",
@@ -201,6 +207,11 @@ export function LoginForm() {
   const [submitted, setSubmitted] = useState(false);
   const [success, setSuccess] = useState(false);
 
+  const [busy, setBusy] = useState(false);
+  const [requestError, setRequestError] = useState("");
+  const pendingLogin = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   function edit(id: keyof typeof values, value: string) {
     const next = { ...values, [id]: value };
     setValues(next);
@@ -227,9 +238,9 @@ export function LoginForm() {
     });
   }
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!hydrated) return;
+    if (!hydrated || pendingLogin.current) return;
 
     const next = errorsOf(loginSchema.safeParse(values));
     setErrors(next);
@@ -241,9 +252,19 @@ export function LoginForm() {
       return;
     }
 
-    setSuccess(true);
-    setSubmitted(false);
-    setValues((old) => ({ ...old, contraseniaAdmin: "" }));
+    pendingLogin.current = true; setBusy(true); setRequestError("");
+    try {
+      const result = await signIn("credentials", { ...values, redirect: false });
+      if (!mounted.current) return;
+      if (!result?.ok || result.error) { setRequestError("No pudimos iniciar sesión. Revisa tus datos e inténtalo de nuevo."); return; }
+      if (!(await getSession())?.user) { setRequestError("No pudimos confirmar la sesión. Inténtalo de nuevo."); return; }
+      if (!mounted.current) return;
+      router.replace("/panel"); router.refresh();
+    } catch { if (mounted.current) setRequestError("El servicio no está disponible. Inténtalo más tarde."); }
+    finally {
+      pendingLogin.current = false;
+      if (mounted.current) { setBusy(false); setSubmitted(false); setValues((old) => ({ ...old, contraseniaAdmin: "" })); }
+    }
   }
 
   return (
@@ -260,8 +281,9 @@ export function LoginForm() {
         </p>
       </div>
       <form noValidate onSubmit={submit}>
-        <fieldset disabled={!hydrated} className="form-fields m-0 min-w-0 border-0 p-0">
+        <fieldset disabled={!hydrated || busy} className="form-fields m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">Acceso del administrador</legend>
+          {requestError && <p className="error-summary" role="alert">{requestError}</p>}
           {submitted && <ErrorSummary errors={errors} />}
           <Field
             id="correoAdmin"
@@ -286,9 +308,9 @@ export function LoginForm() {
           <button
             className="button submit-button"
             type="submit"
-            disabled={!hydrated}
+            disabled={!hydrated || busy}
           >
-            Validar acceso de demostración <Icon name="arrow" />
+            {busy ? "Iniciando sesión…" : "Iniciar sesión"} <Icon name="arrow" />
           </button>
         </fieldset>
       </form>
@@ -335,14 +357,21 @@ export function RegistrationForm() {
   const [preview, setPreview] = useState("");
   const [logoError, setLogoError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [requestError, setRequestError] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const logoVersion = useRef(0);
   const pending = useRef(false);
   const previewRef = useRef("");
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    mounted.current = true;
     // This is an async-generation counter, not a DOM ref: invalidate the latest read on unmount.
     return () => {
+      mounted.current = false;
+      abortRef.current?.abort();
       // eslint-disable-next-line react-hooks/exhaustive-deps
       logoVersion.current++;
       if (previewRef.current) {
@@ -471,31 +500,37 @@ export function RegistrationForm() {
     const version = logoVersion.current;
     pending.current = true;
     setBusy(true);
+    setRequestError("");
+    setSending(true);
+    const controller = new AbortController(); abortRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 30_000);
 
     try {
       if (logo) await validateLogo(logo);
       if (version !== logoVersion.current) return;
+      await registerAccount(values, logo, controller.signal);
+      if (!mounted.current) return;
       setSuccess(true);
       setSubmitted(false);
+      clearPreview(); setLogo(null); if (fileInput.current) fileInput.current.value = "";
       setValues((old) => ({
         ...old,
         contraseniaAdmin: "",
         confirmarContrasenia: "",
       }));
     } catch (error) {
-      if (version !== logoVersion.current) return;
-      const message =
-        error instanceof Error ? error.message : "Revisa el logo.";
-      clearPreview();
-      setLogo(null);
-      setLogoError(message);
-      setErrors({ logo: message });
-      setStep(0);
-      focusFirst({ logo: message });
+      if (!mounted.current || version !== logoVersion.current) return;
+      const fields = error instanceof RegistrationFailure ? error.fields : {};
+      setRequestError(error instanceof RegistrationFailure ? error.message : "No pudimos confirmar el resultado. Intenta iniciar sesión o vuelve a intentarlo.");
+      setErrors(fields);
+      if (Object.keys(fields).some((key) => companyKeys.includes(key))) setStep(0);
+      if (fields.logo) { clearPreview(); setLogo(null); setLogoError(fields.logo); }
+      focusFirst(fields);
     } finally {
+      clearTimeout(timer); abortRef.current = null;
       if (version === logoVersion.current) {
         pending.current = false;
-        setBusy(false);
+        if (mounted.current) { setSending(false); setBusy(false); setValues((old) => ({ ...old, contraseniaAdmin: "", confirmarContrasenia: "" })); }
       }
     }
   }
@@ -547,7 +582,7 @@ export function RegistrationForm() {
         </li>
       </ol>
       <form noValidate onSubmit={submit}>
-        <fieldset disabled={!hydrated} className="form-fields m-0 min-w-0 border-0 p-0">
+        <fieldset disabled={!hydrated || sending || success} className="form-fields m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">
             {step === 0 ? "Datos de la empresa" : "Administrador principal"}
           </legend>
@@ -556,6 +591,7 @@ export function RegistrationForm() {
               ? "Todos los campos son obligatorios, excepto el logo."
               : "Serás el administrador principal de tu empresa. Todos los campos son obligatorios."}
           </p>
+          {requestError && <p className="error-summary" role="alert">{requestError}</p>}
           {submitted && <ErrorSummary errors={errors} />}
           {step === 0 ? (
             <div className="step-content" key="company">
@@ -677,9 +713,9 @@ export function RegistrationForm() {
               })}
               {field("contraseniaAdmin", {
                 type: "password",
-                placeholder: "Crea una frase de contraseña",
+                placeholder: "Ingresa una contraseña",
                 autoComplete: "new-password",
-                hint: "Usa de 15 a 128 caracteres con una mayúscula, un número y un símbolo especial.",
+                hint: "Usa una contraseña de al menos 15 caracteres.",
                 describedBy: "password-strength",
               })}
               <PasswordStrength value={values.contraseniaAdmin} />
@@ -708,13 +744,13 @@ export function RegistrationForm() {
             <button
               className="button submit-button"
               type="submit"
-              disabled={!hydrated || busy}
+              disabled={!hydrated || busy || success}
             >
               {busy
-                ? "Validando…"
+                ? (sending ? "Registrando…" : "Validando…")
                 : step === 0
                   ? "Continuar"
-                  : "Validar registro de demostración"}
+                  : "Crear empresa y cuenta"}
               <Icon name="arrow" />
             </button>
           </div>
