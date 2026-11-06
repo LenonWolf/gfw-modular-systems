@@ -9,7 +9,7 @@ vi.mock("@/lib/server/logo",()=>({downloadLogo:mocks.download}));
 import { authOptions } from "@/lib/auth";
 import { authorizedAccount } from "@/lib/server/session";
 import { GET } from "@/app/api/empresa/logo/route";
-const admin = { idAdmin:"admin-a",idEmp:"company-a",nombreAdmin:"Admin QA",correoAdmin:"qa@example.com",rolAdmin:"ADMIN_EMPRESA",contraseniaAdmin:"fake-hash",secretoMFA:null,intentosFallidos:0,bloqueadoHasta:null,empresa:{idEmp:"company-a",razonSocial:"Empresa A",estatusEmp:"ACTIVO",logo:"company-a/logo.webp"} };
+const admin = { idAdmin:"admin-a",idEmp:"company-a",nombreAdmin:"Admin QA",correoAdmin:"qa@example.com",rolAdmin:"ADMIN_EMPRESA",contraseniaAdmin:"fake-hash",secretoMFA:null,intentosFallidos:0,bloqueadoHasta:null,credencialesActualizadasEn:new Date("2026-11-01T00:00:00.000Z"),empresa:{idEmp:"company-a",razonSocial:"Empresa A",estatusEmp:"ACTIVO",logo:"company-a/logo.webp"} };
 const authorize = (authOptions.providers[0] as CredentialsConfig & {options:CredentialsConfig}).options.authorize;
 const login = () => authorize({correoAdmin:"qa@example.com",contraseniaAdmin:"password-existing"},{method:"POST",headers:{},body:{},query:{}});
 beforeEach(()=>{vi.clearAllMocks(); mocks.find.mockResolvedValue(structuredClone(admin));mocks.verify.mockResolvedValue(true);mocks.session.mockResolvedValue({user:{idAdmin:"admin-a"}});mocks.download.mockResolvedValue(new Uint8Array([1,2,3]));});

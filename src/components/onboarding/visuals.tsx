@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LegalLinks } from "@/components/legal/legal-links";
 import type { ReactNode } from "react";
 
 export function Icon({
@@ -189,8 +190,9 @@ export function AuthShell({
         >
           {children}
         </div>
-        <footer className="auth-footer mt-2 flex flex-wrap justify-between gap-2.5 border-t border-deep/15 py-4 text-[9px]">
+        <footer className="auth-footer mt-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0 border-t border-deep/15 py-2 text-[9px]">
           <span>GFW Modular Systems</span>
+          <LegalLinks />
           <span>Diseñado para conectar.</span>
         </footer>
       </main>

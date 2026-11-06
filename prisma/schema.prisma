@@ -50,8 +50,11 @@ model Administrador {
   secretoMFA       String?
   intentosFallidos Int       @default(0)
   bloqueadoHasta   DateTime?
+  // sube al restablecer la contraseña: las sesiones emitidas antes dejan de valer
+  credencialesActualizadasEn DateTime @default(now())
 
   bitacoras        Bitacora[]
+  recuperaciones   RecuperacionContrasenia[]
 }
 
 model Bitacora {
@@ -86,4 +89,31 @@ model Mapa {
   colorFigura String?
   coordenadas String
   infoArea    String?
+}
+
+// Codigo de recuperacion de contraseña: solo se guardan hashes, nunca el codigo ni el token
+model RecuperacionContrasenia {
+  idRec         String        @id @default(uuid()) @db.Uuid
+  idAdmin       String        @db.Uuid
+  administrador Administrador @relation(fields: [idAdmin], references: [idAdmin], onDelete: Cascade)
+  idFlujo       String        @unique
+  codigoHash    String
+  expiraEn      DateTime
+  intentos      Int           @default(0)
+  ultimoEnvio   DateTime      @default(now())
+  tokenHash     String?       @unique
+  tokenExpiraEn DateTime?
+  usadoEn       DateTime?
+  creadoEn      DateTime      @default(now())
+
+  @@index([idAdmin, creadoEn])
+}
+
+// Contador por ventana de una hora para limitar abusos por IP (la IP solo se guarda como hash)
+model LimiteTasa {
+  clave   String
+  ventana DateTime
+  conteo  Int      @default(0)
+
+  @@id([clave, ventana])
 }
