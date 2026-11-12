@@ -1356,3 +1356,112 @@ button:disabled {
     @apply font-sans;
   }
 }
+
+/* Controles de guardado del editor de mapas. */
+.map-controls {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px 12px;
+  width: min(100% - 32px, 980px);
+  margin: 12px 0 24px;
+  padding: 20px;
+  border: 1px solid var(--forest);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mint) 14%, var(--sage));
+  color: var(--deep);
+}
+.map-controls > label {
+  grid-column: span 8;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.map-controls > label:nth-of-type(3) { grid-column: span 6; }
+.map-controls input:not([type="file"]), .map-controls select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--forest);
+  border-radius: 6px;
+  background: var(--sage);
+  color: var(--deep);
+  font-weight: 400;
+}
+.map-controls > button {
+  grid-column: span 2;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--forest);
+  border-radius: 6px;
+  background: var(--mint);
+  color: var(--deep);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  transition: background-color 150ms, color 150ms, box-shadow 150ms;
+}
+.map-controls > button:first-of-type {
+  grid-column: span 4;
+  background: var(--forest);
+  color: var(--mint);
+}
+.map-controls > button:hover:not(:disabled) {
+  background: var(--forest);
+  color: var(--mint);
+  box-shadow: 0 2px 6px #11332320;
+}
+.map-controls > button:first-of-type:hover:not(:disabled) { background: var(--deep); }
+.map-controls button:disabled, .map-controls input:disabled, .map-controls select:disabled {
+  cursor: not-allowed;
+  opacity: .48;
+}
+.map-controls :is(button, input, select):focus-visible {
+  outline: 3px solid var(--deep);
+  outline-offset: 3px;
+}
+.map-controls input[type="file"] {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--forest);
+  border-radius: 6px;
+  padding: 4px;
+  color: var(--deep);
+  background: var(--sage);
+  font-size: 13px;
+  font-weight: 400;
+}
+.map-controls input[type="file"]::file-selector-button {
+  min-height: 34px;
+  margin-right: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--forest);
+  border-radius: 4px;
+  background: var(--mint);
+  color: var(--deep);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.map-controls > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--forest) 35%, transparent);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .map-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; gap: 12px; }
+  .map-controls > label, .map-controls > label:nth-of-type(3), .map-controls > button:first-of-type { grid-column: 1 / -1; }
+  .map-controls > button { grid-column: span 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-controls > button { transition: none; }
+}

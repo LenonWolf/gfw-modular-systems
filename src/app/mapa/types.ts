@@ -4,6 +4,7 @@ export type Tool = "select" | "line" | "square" | "triangle" | "polygon";
 
 export type Shape = {
   id: number;
+  serverId?: string;
   kind: ShapeKind;
   points: number[];
   fill?: string;

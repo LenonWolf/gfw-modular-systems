@@ -7,11 +7,11 @@ import { Brand, Icon } from "@/components/onboarding/visuals";
 import { eventDate, filterEvents, filterModules, resourceCounts, type PanelArea, type PanelEvent, type PanelIdentity, type PanelMap, type PanelResources } from "./panel-data";
 
 const sections = [
-  { id: "overview", label: "Resumen", short: "01", description: "Una perspectiva clara de tu organización." },
-  { id: "maps", label: "Mapas y áreas", short: "02", description: "Explora los espacios y la información que los conecta." },
-  { id: "modules", label: "Módulos informativos", short: "03", description: "La información correcta, en el lugar indicado." },
-  { id: "activity", label: "Bitácora", short: "04", description: "Consulta el recorrido de los recursos de ejemplo." },
-  { id: "account", label: "Empresa y cuenta", short: "05", description: "El contexto de tu organización y tu cuenta." },
+  { id: "overview", label: "Resumen", description: "Una perspectiva clara de tu organización." },
+  { id: "maps", label: "Mapas y áreas", description: "Explora los espacios y la información que los conecta." },
+  { id: "modules", label: "Módulos informativos", description: "La información correcta, en el lugar indicado." },
+  { id: "activity", label: "Bitácora", description: "Consulta el recorrido de los recursos de ejemplo." },
+  { id: "account", label: "Empresa y cuenta", description: "El contexto de tu organización y tu cuenta." },
 ] as const;
 type Section = typeof sections[number]["id"];
 const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
@@ -29,9 +29,16 @@ function Empty({ children }: { children: ReactNode }) {
 function Navigation({ mobile = false, section, navigate }: { mobile?: boolean; section: Section; navigate: (section: Section) => void }) {
   return <nav aria-label={mobile ? "Secciones del panel móvil" : "Secciones del panel"} className="grid gap-2">
     {sections.map((item) => <button key={item.id} type="button" aria-current={section === item.id ? "page" : undefined} onClick={() => navigate(item.id)} className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-sm transition-colors focus-visible:outline-mint! motion-reduce:transition-none ${section === item.id ? "bg-mint font-semibold text-deep" : "text-mint hover:bg-forest"}`}>
-      <span className="font-mono text-xs" aria-hidden="true">{item.short}</span><span>{item.label}</span>{section === item.id && <span className="ml-auto" aria-hidden="true">↗</span>}
+      <span>{item.label}</span>{section === item.id && <span className="ml-auto" aria-hidden="true">↗</span>}
     </button>)}
   </nav>;
+}
+
+function SidebarFooter({ company, sessionAction }: { company: string; sessionAction: ReactNode }) {
+  return <div className="mt-auto border-t border-mint/30 pt-5">
+    <p className="break-words text-sm font-medium">{company}</p><p className="mt-2 text-xs leading-6">Sistema modular<br />Seguridad por diseño.</p>
+    <div className="mt-5 text-sm">{sessionAction}</div>
+  </div>;
 }
 
 function EventList({ items }: { items: PanelEvent[] }) {
@@ -102,15 +109,17 @@ function PanelContent({ identity, resources, preview, sessionAction, companyLogo
   return <div className="min-h-svh bg-sage text-deep lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
     <aside className="sticky top-0 hidden h-svh flex-col bg-deep p-6 text-mint lg:flex">
       <Brand inverse href={preview ? "/preview/panel" : "/panel"} label={preview ? "GFW Modular Systems, inicio de la demostración del panel" : "GFW Modular Systems, ir al panel"} onClick={() => navigate("overview")} /><p className={`${small} mt-12 mb-5 text-mint`}>Espacio de trabajo</p><Navigation section={section} navigate={navigate} />
-      <div className="mt-auto border-t border-mint/30 pt-5"><p className="break-words text-sm font-medium">{identity.company}</p><p className="mt-2 text-xs leading-6">Sistema modular<br />Seguridad por diseño.</p></div>
+      <SidebarFooter company={identity.company} sessionAction={sessionAction} />
     </aside>
     <div className="min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-forest/30 px-5 py-4 sm:px-8 xl:px-12">
         <div className="flex min-w-0 items-center gap-3"><button ref={menuButton} type="button" className={`${control} lg:hidden`} aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>Menú</button><p className="text-xs leading-6"><span className="font-medium">Panel de empresa</span><br /><span>{preview ? "Vista de demostración" : "Sesión autenticada"}</span></p></div>
-        <div className="min-w-0 text-sm">{sessionAction}</div>
       </header>
       <dialog ref={menu} aria-labelledby="panel-menu-title" onClose={() => menuButton.current?.focus()} className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-[min(88vw,320px)] max-w-none border-0 bg-deep p-6 text-mint backdrop:bg-deep/70">
-        <div className="mb-8 flex items-center justify-between gap-3"><h2 id="panel-menu-title" className="font-medium">Navegación</h2><button type="button" onClick={() => menu.current?.close()} className="min-h-11 min-w-11 rounded-lg border border-mint px-3 text-sm focus-visible:outline-mint!">Cerrar</button></div><Navigation mobile section={section} navigate={navigate} />
+        <div className="flex min-h-full flex-col">
+          <div className="mb-8 flex items-center justify-between gap-3"><h2 id="panel-menu-title" className="font-medium">Navegación</h2><button type="button" onClick={() => menu.current?.close()} className="min-h-11 min-w-11 rounded-lg border border-mint px-3 text-sm focus-visible:outline-mint!">Cerrar</button></div><Navigation mobile section={section} navigate={navigate} />
+          <div className="mt-8 flex flex-1 flex-col"><SidebarFooter company={identity.company} sessionAction={sessionAction} /></div>
+        </div>
       </dialog>
       <main id="main-content" className="mx-auto max-w-[1480px] px-5 pt-7 pb-8 sm:px-8 sm:pt-9 xl:px-12">
         <div className="mb-7 flex items-start gap-3 rounded-xl border border-forest bg-mint px-4 py-3 text-xs leading-6"><Icon name="layers" /><p><strong>{preview ? "Demostración del panel. " : "Recursos de demostración. "}</strong>Mapas, módulos y actividad de ejemplo. Los cambios no se guardan.</p></div>

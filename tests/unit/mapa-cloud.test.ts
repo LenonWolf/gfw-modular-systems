@@ -1,0 +1,33 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, it, vi } from "vitest";
+import { hydrate, saveWorkspace, cachedWorkspace, type CloudMap } from "@/app/mapa/cloud";
+import { getArea } from "@/app/mapa/area-storage";
+const map: CloudMap = { idMapa: "baee1f04-46db-4b96-8709-7140acd98a24", nombre: "Prueba", version: 1, ancho: 900, alto: 600, imagenMapa: null, figuras: [
+  { idFigura: "cc7c6c7c-22d4-4c5b-9f3f-219e37c15917", tipo: "LINEA", vertices: [{ x: 1, y: 2 }, { x: 3, y: 4 }], color: null, rotacion: 0, area: null },
+  { idFigura: "aa7c6c7c-22d4-4c5b-9f3f-219e37c15917", tipo: "TRIANGULO", vertices: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }], color: "#ffffff", rotacion: 15, area: { idArea: "bb7c6c7c-22d4-4c5b-9f3f-219e37c15917", nombre: "Área", descripcion: "Detalles", imagen: "empresa/archivo.webp", createdAt: "2026-11-06", updatedAt: "2026-11-06" } },
+] };
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); vi.unstubAllGlobals(); });
+it("reconstruye todas las figuras y detalles, incluidas figuras sin área", () => {
+  const workspace = hydrate(map, "empresa");
+  expect(workspace.shapes).toHaveLength(2);
+  expect(workspace.shapes[0].points).toEqual([1, 2, 3, 4]);
+  expect(workspace.shapes[0].areaId).toBeUndefined();
+  expect(getArea(workspace.shapes[1].areaId!)?.description).toBe("Detalles");
+});
+it("envía la versión y conserva IDs, orden y referencias de imágenes", async () => {
+  const workspace = hydrate(map, "empresa");
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...map, version: 2 })));
+  vi.stubGlobal("fetch", fetchMock);
+  await saveWorkspace(workspace);
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body.version).toBe(1);
+  expect(body.figuras[0].idFigura).toBe(map.figuras[0].idFigura);
+  expect(body.figuras[0].area).toBeNull();
+  expect(body.figuras[1].area.imagen).toBe("empresa/archivo.webp");
+  expect(cachedWorkspace()?.version).toBe(2);
+});
+it("no reemplaza el borrador con una respuesta de conflicto", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "El mapa cambió" }), { status: 409 })));
+  await expect(saveWorkspace(hydrate(map, "empresa"))).rejects.toThrow("El mapa cambió");
+  expect(cachedWorkspace()).toBeNull();
+});

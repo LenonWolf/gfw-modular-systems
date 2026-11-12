@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { signOut } from "next-auth/react";
 import Image from "next/image";
-export function LogoutButton() {
+export function LogoutButton({ inverse = false }: { inverse?: boolean }) {
   const [pending, setPending] = useState(false), [error, setError] = useState("");
   async function logout() {
     if (pending) return;
@@ -10,7 +10,10 @@ export function LogoutButton() {
     try { await signOut({ redirect: false }); window.location.replace("/log-in"); }
     catch { setPending(false); setError("No se pudo cerrar la sesión. Inténtalo de nuevo."); }
   }
-  return <div><button type="button" className="button" disabled={pending} onClick={logout}>{pending ? "Cerrando sesión…" : "Cerrar sesión"}</button>{error && <p role="alert" className="mt-3 text-sm text-deep">{error}</p>}</div>;
+  const buttonClass = inverse
+    ? "inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-mint px-4 py-2 text-sm font-medium text-mint transition-colors hover:bg-mint hover:text-deep focus-visible:outline-mint! disabled:cursor-wait disabled:border-dashed disabled:hover:bg-transparent disabled:hover:text-mint motion-reduce:transition-none"
+    : "button";
+  return <div><button type="button" className={buttonClass} disabled={pending} onClick={logout}>{pending ? "Cerrando sesión…" : "Cerrar sesión"}</button>{error && <p role="alert" className={`mt-3 text-sm ${inverse ? "text-mint" : "text-deep"}`}>{error}</p>}</div>;
 }
 export function CompanyLogo({ name, available }: { name: string; available: boolean }) {
   const [failed, setFailed] = useState(false);

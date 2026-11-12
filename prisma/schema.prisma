@@ -79,16 +79,65 @@ model Visitante {
   activo           Boolean @default(true)
 }
 
+enum TipoFigura {
+  LINEA
+  CUADRADO
+  TRIANGULO
+  POLIGONO
+}
+
 model Mapa {
-  idMapa      String  @id @default(uuid()) @db.Uuid
-  idEmp       String  @db.Uuid
-  empresa     Empresa @relation(fields: [idEmp], references: [idEmp], onDelete: Cascade)
-  imagenMapa  String
-  nombreArea  String
-  tipoFigura  String
-  colorFigura String?
-  coordenadas String
-  infoArea    String?
+  idMapa     String   @id @default(uuid()) @db.Uuid
+  idEmp      String   @db.Uuid
+  empresa    Empresa  @relation(fields: [idEmp], references: [idEmp], onDelete: Cascade)
+  nombre     String
+  imagenMapa String? // Ruta en Supabase, no base64.
+  ancho      Int      @default(900)
+  alto       Int      @default(600)
+  version    Int      @default(1) // Para concurrencia optimista.
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  figuras Figura[]
+
+  @@index([idEmp])
+}
+
+model Figura {
+  idFigura  String     @id @default(uuid()) @db.Uuid
+  idMapa    String     @db.Uuid
+  mapa      Mapa       @relation(fields: [idMapa], references: [idMapa], onDelete: Cascade)
+  tipo      TipoFigura
+  color     String?
+  rotacion  Float      @default(0)
+  vertices  Json       @db.JsonB // [{ "x": 120, "y": 80 }, ...]
+  orden     Int        @default(0) // Orden de superposición (z-index).
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  area Area?
+
+  @@index([idMapa])
+}
+
+model Area {
+  idArea      String   @id @default(uuid()) @db.Uuid
+  idFigura    String   @unique @db.Uuid
+  figura      Figura   @relation(fields: [idFigura], references: [idFigura], onDelete: Cascade)
+  nombre      String
+  descripcion String   @default("")
+  imagen      String? // Ruta en Supabase.
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Contador por ventana de una hora para limitar abusos por IP (la IP solo se guarda como hash)
+model LimiteTasa {
+  clave   String
+  ventana DateTime
+  conteo  Int      @default(0)
+
+  @@id([clave, ventana])
 }
 
 // Codigo de recuperacion de contraseña: solo se guardan hashes, nunca el codigo ni el token
@@ -107,13 +156,4 @@ model RecuperacionContrasenia {
   creadoEn      DateTime      @default(now())
 
   @@index([idAdmin, creadoEn])
-}
-
-// Contador por ventana de una hora para limitar abusos por IP (la IP solo se guarda como hash)
-model LimiteTasa {
-  clave   String
-  ventana DateTime
-  conteo  Int      @default(0)
-
-  @@id([clave, ventana])
 }

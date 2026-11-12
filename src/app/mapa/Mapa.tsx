@@ -18,6 +18,7 @@ import {
   Circle,
   Text,
   Shape as KonvaShape,
+  Image as KonvaImage,
 } from "react-konva";
 import Konva from "konva";
 import {
@@ -57,12 +58,13 @@ import {
   AREA_NAME_MAX_LENGTH,
   createAreaRecord,
   deleteArea,
-  listAreas,
   shapeSnapshot,
   updateAreaShape,
   upsertArea,
 } from "./area-storage";
 import type { Shape, Tool } from "./types";
+import MapControls from "./MapControls";
+import { cachedWorkspace, cacheWorkspace } from "./cloud";
 
 const MAP_WIDTH = 900;
 const MAP_HEIGHT = 600;
@@ -142,7 +144,6 @@ export default function Mapa() {
   const borderLayerRef = useRef<Konva.Layer>(null);
   const gridLayerRef = useRef<Konva.Layer>(null);
   const nextId = useRef(1);
-  const initializedAreasRef = useRef(false);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoDialogRef = useRef<HTMLDialogElement>(null);
   const areaNameInputRef = useRef<HTMLInputElement>(null);
@@ -154,6 +155,18 @@ export default function Mapa() {
   const selectedIdsRef = useRef<number[]>([]);
 
   const [shapes, setShapes] = useState<Shape[]>([]);
+  const [cloudBusy, setCloudBusy] = useState(true);
+  const [backgroundSrc, setBackgroundSrc] = useState<string | null>(null);
+  const [backgroundImage, setBackgroundImage] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    if (!backgroundSrc) return;
+    let active = true;
+    const image = new window.Image();
+    image.onload = () => { if (active) setBackgroundImage(image); };
+    image.onerror = () => { if (active) setBackgroundImage(null); };
+    image.src = backgroundSrc;
+    return () => { active = false; };
+  }, [backgroundSrc]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [tool, setTool] = useState<Tool>("select");
@@ -180,25 +193,16 @@ export default function Mapa() {
     setSelectionRotation(0);
   }, []);
 
-  useEffect(() => {
-    if (initializedAreasRef.current) return;
-    initializedAreasRef.current = true;
+  const replaceShapes = useCallback((loaded: Shape[]) => {
+    nextId.current = Math.max(0, ...loaded.map((shape) => shape.id)) + 1;
+    setShapes(loaded); applySelection([]); setDraftPoints([]);
+  }, [applySelection, setShapes, setDraftPoints]);
 
-    const areas = listAreas();
-    if (areas.length === 0) return;
-
-    const loaded = areas.map((area) => ({
-      id: nextId.current++,
-      kind: area.shape.kind,
-      points: [...area.shape.points],
-      fill: area.shape.fill,
-      rotation: area.shape.rotation,
-      name: area.name,
-      areaId: area.id,
-    }));
-
-    setShapes(loaded);
-  }, []);
+  const cacheBeforeArea = (nextShapes: Shape[]) => {
+    const workspace = cachedWorkspace();
+    if (workspace) cacheWorkspace({ ...workspace, shapes: nextShapes });
+    for (const shape of nextShapes) if (shape.areaId) updateAreaShape(shape.areaId, shapeSnapshot(shape));
+  };
 
   useEffect(() => {
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
@@ -809,6 +813,7 @@ export default function Mapa() {
     if (!shape) return;
 
     if (shape.areaId) {
+      cacheBeforeArea(shapes);
       router.push(`/mapa/areas/${encodeURIComponent(shape.areaId)}`);
       return;
     }
@@ -855,6 +860,7 @@ export default function Mapa() {
     );
     setInfoDialogOpen(false);
     setAreaShapeId(null);
+    cacheBeforeArea(shapes.map((item) => item.id === shape.id ? { ...item, name: record.name, areaId: record.id } : item));
     router.push(`/mapa/areas/${encodeURIComponent(record.id)}`);
   };
 
@@ -884,6 +890,7 @@ export default function Mapa() {
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (cloudBusy) return;
       if (isTypingTarget(event.target)) return;
 
       if (event.code === "Space") {
@@ -955,7 +962,7 @@ export default function Mapa() {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy]);
+  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, cloudBusy]);
 
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selectedShapes = shapes.filter((shape) =>
@@ -989,8 +996,9 @@ export default function Mapa() {
         </Link>
       </nav>
       <h1 className="text-4xl font-bold mb-4">Crear Mapa</h1>
+      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} />
 
-      <div className="flex flex-row items-start gap-4">
+      <div inert={cloudBusy} aria-busy={cloudBusy} className="flex flex-row items-start gap-4">
         <div className="flex flex-col">
           <Stage
             ref={stageRef}
@@ -1020,6 +1028,9 @@ export default function Mapa() {
               }
             }}
           >
+            <Layer listening={false}>
+              {backgroundSrc && backgroundImage && <KonvaImage image={backgroundImage} width={MAP_WIDTH} height={MAP_HEIGHT} />}
+            </Layer>
             <Layer
               ref={gridLayerRef}
               listening={false}
