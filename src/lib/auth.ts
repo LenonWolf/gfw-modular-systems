@@ -9,6 +9,22 @@ import { registrarBitacora } from "./audit";
 const MAX_INTENTOS = 5; // RS-01
 const BLOQUEO_MS = 15 * 60 * 1000; // 15 minutos
 
+// una sesion solo vale si su marca coincide con la actual de la cuenta
+// al restablecer la contraseña la marca cambia y las sesiones anteriores dejan de valer
+// ante cualquier duda (marca ausente, cuenta borrada, error de base) la sesion se rechaza
+async function credencialesVigentes(idAdmin: string, credV: unknown): Promise<boolean> {
+  if (typeof credV !== "number") return false;
+  try {
+    const admin = await prisma.administrador.findUnique({
+      where: { idAdmin },
+      select: { credencialesActualizadasEn: true },
+    });
+    return admin !== null && admin.credencialesActualizadasEn.getTime() === credV;
+  } catch {
+    return false;
+  }
+}
+
 // SEC-AUTH-05: falla segura si el secreto falta o es débil
 const secret = process.env.NEXTAUTH_SECRET;
 if (!secret || secret.length < 32) {
@@ -113,6 +129,7 @@ export const authOptions: NextAuthOptions = {
           email: admin.correoAdmin,
           rol: admin.rolAdmin,
           idEmp: admin.idEmp,
+          credV: admin.credencialesActualizadasEn.getTime(),
         };
         } catch (error) {
           console.error("[AUTH_ERROR]", { type: error instanceof Error ? error.name : "UnknownError" });
@@ -129,6 +146,11 @@ export const authOptions: NextAuthOptions = {
         token.idAdmin = user.id;
         token.rol = user.rol;
         token.idEmp = user.idEmp;
+        token.credV = user.credV;
+        token.invalido = false;
+      } else if (token.idAdmin && !token.invalido) {
+        // sesiones ya emitidas: se revisa que sigan vigentes
+        token.invalido = !(await credencialesVigentes(token.idAdmin, token.credV));
       }
       return token;
     },
@@ -138,6 +160,7 @@ export const authOptions: NextAuthOptions = {
       session.user.idAdmin = token.idAdmin;
       session.user.rol = token.rol;
       session.user.idEmp = token.idEmp;
+      session.invalido = token.invalido === true;
       return session;
     },
   },

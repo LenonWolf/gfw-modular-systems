@@ -5,8 +5,11 @@ declare module "next-auth" {
     interface User {
         rol: string;
         idEmp: string;
+        credV: number;
     }
     interface Session {
+        // true cuando las credenciales cambiaron despues de emitir la sesion
+        invalido?: boolean;
         user: {
             idAdmin: string;
             rol: string;
@@ -22,5 +25,7 @@ declare module "next-auth/jwt" {
         idAdmin: string;
         rol: string;
         idEmp: string;
+        credV?: number;
+        invalido?: boolean;
     }
 }

@@ -26,13 +26,13 @@ import { signIn, getSession } from "next-auth/react";
 import { registerAccount, RegistrationFailure } from "@/lib/client/registration";
 
 const subscribe = () => () => {};
-const useHydrated = () =>
+export const useHydrated = () =>
   useSyncExternalStore(
     subscribe,
     () => true,
     () => false,
   );
-const focusFirst = (errors: Errors) =>
+export const focusFirst = (errors: Errors) =>
   requestAnimationFrame(() =>
     document.getElementById(Object.keys(errors)[0])?.focus(),
   );
@@ -48,9 +48,11 @@ const labels: Record<string, string> = {
   contraseniaAdmin: "Contraseña",
   confirmarContrasenia: "Confirmar contraseña",
   logo: "Logo de la empresa",
+  correoRecuperacion: "Correo de tu cuenta",
+  nuevaContrasenia: "Nueva contraseña",
 };
 
-function Field({
+export function Field({
   id,
   value,
   onChange,
@@ -135,7 +137,7 @@ function Field({
   );
 }
 
-function ErrorSummary({ errors }: { errors: Errors }) {
+export function ErrorSummary({ errors }: { errors: Errors }) {
   if (!Object.keys(errors).length) return null;
 
   return (
@@ -196,7 +198,7 @@ function Result({ registration = false }: { registration?: boolean }) {
   );
 }
 
-export function LoginForm() {
+export function LoginForm({ passwordReset = false }: { passwordReset?: boolean } = {}) {
   const hydrated = useHydrated();
   const router = useRouter();
   const [values, setValues] = useState({
@@ -283,6 +285,12 @@ export function LoginForm() {
       <form noValidate onSubmit={submit}>
         <fieldset disabled={!hydrated || busy} className="form-fields m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">Acceso del administrador</legend>
+          {passwordReset && !requestError && (
+            <div className="success-result" role="status">
+              <span className="success-icon"><Icon name="check" /></span>
+              <div><strong>Contraseña actualizada</strong><p>Inicia sesión con tu nueva contraseña.</p></div>
+            </div>
+          )}
           {requestError && <p className="error-summary" role="alert">{requestError}</p>}
           {submitted && <ErrorSummary errors={errors} />}
           <Field
@@ -305,6 +313,12 @@ export function LoginForm() {
             placeholder="Tu contraseña"
             autoComplete="current-password"
           />
+          <Link
+            href="/recuperar-contrasena"
+            className="-mt-2 mb-2 inline-flex min-h-11 items-center text-[11px] font-semibold underline underline-offset-4"
+          >
+            ¿Olvidaste tu contraseña?
+          </Link>
           <button
             className="button submit-button"
             type="submit"
@@ -756,6 +770,19 @@ export function RegistrationForm() {
           </div>
         </fieldset>
       </form>
+      {step === 1 && (
+        <p className="mt-3 text-[11px] leading-5">
+          Al crear tu cuenta aceptas las{" "}
+          <a href="/condiciones-de-uso" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+            Condiciones de Uso<span className="sr-only"> (se abre en una pestaña nueva)</span>
+          </a>{" "}
+          y el{" "}
+          <a href="/aviso-de-privacidad" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+            Aviso de Privacidad<span className="sr-only"> (se abre en una pestaña nueva)</span>
+          </a>
+          .
+        </p>
+      )}
       {success && <Result registration />}
       <DemoNote />
     </>
