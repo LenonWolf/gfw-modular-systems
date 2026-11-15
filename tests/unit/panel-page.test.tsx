@@ -1,18 +1,32 @@
 import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AppError } from "@/lib/errors";
-const mocks = vi.hoisted(() => ({ account: vi.fn(), redirect: vi.fn(), notFound: vi.fn() }));
+const mocks = vi.hoisted(() => ({ account: vi.fn(), maps: vi.fn(), redirect: vi.fn(), notFound: vi.fn() }));
 vi.mock("@/lib/server/session", () => ({ authorizedAccount: mocks.account }));
+vi.mock("@/lib/server/panel-mapas", () => ({ mapasDelPanel: mocks.maps }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect, notFound: mocks.notFound }));
 import PanelPage from "@/app/panel/page";
 import PanelPreviewPage from "@/app/preview/panel/page";
 
-beforeEach(() => { vi.clearAllMocks(); mocks.redirect.mockImplementation(() => { throw new Error("redirect"); }); mocks.notFound.mockImplementation(() => { throw new Error("404"); }); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.maps.mockResolvedValue({ maps: [], areas: [] });
+  mocks.redirect.mockImplementation(() => { throw new Error("redirect"); });
+  mocks.notFound.mockImplementation(() => { throw new Error("404"); });
+});
 it("projects an authorized account without exposing database IDs or logo storage paths", async () => {
   mocks.account.mockResolvedValue({ idAdmin: "private-id", nombreAdmin: "Cuenta real", correoAdmin: "real@example.com", rolAdmin: "ADMIN_EMPRESA", empresa: { idEmp: "private-company", razonSocial: "Empresa real", estadoEmp: "31", municipioEmp: "31050", logo: "private-storage-key" } });
   const page = await PanelPage() as ReactElement<{ identity: object }>;
   expect(page.props.identity).toMatchObject({ name: "Cuenta real", company: "Empresa real", role: "Administrador de empresa" });
   expect(JSON.stringify(page.props.identity)).not.toMatch(/private-id|private-company|private-storage-key/);
+});
+it("carga los mapas guardados de la empresa y conserva módulos y actividad de ejemplo", async () => {
+  mocks.account.mockResolvedValue({ idAdmin: "private-id", nombreAdmin: "Cuenta real", correoAdmin: "real@example.com", rolAdmin: "ADMIN_EMPRESA", empresa: { idEmp: "private-company", razonSocial: "Empresa real", estadoEmp: "31", municipioEmp: "31050", logo: null } });
+  mocks.maps.mockResolvedValue({ maps: [{ id: "mapa-real", name: "Planta real", description: "Mapa guardado · 900 × 600 px", width: 900, height: 600, shapes: [] }], areas: [] });
+  const page = await PanelPage() as ReactElement<{ resources: { maps: unknown[]; modules: unknown[] } }>;
+  expect(page.props.resources.maps).toHaveLength(1);
+  expect(page.props.resources.modules.length).toBeGreaterThan(0);
+  expect(mocks.maps).toHaveBeenCalledWith("private-company");
 });
 it("preserves anonymous redirects, inactive denial and unexpected failures", async () => {
   mocks.account.mockResolvedValue(null); await expect(PanelPage()).rejects.toThrow("redirect"); expect(mocks.redirect).toHaveBeenCalledWith("/log-in");

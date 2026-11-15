@@ -1,4 +1,11 @@
-import { getBounds, type Rect } from "./geometry";
+import {
+  getBounds,
+  getCentroid,
+  pointInPolygon,
+  rectInsidePolygon,
+  type Point,
+  type Rect,
+} from "./geometry";
 import type { ShapeKind } from "./types";
 
 export type LabelInput = {
@@ -9,7 +16,6 @@ export type LabelInput = {
 
 export type LabelLayout = {
   visible: boolean;
-  compact: boolean;
   x: number;
   y: number;
   width: number;
@@ -19,15 +25,22 @@ export type LabelLayout = {
   text: string;
 };
 
-const LABEL_PADDING = 6;
-const MIN_LABEL_WIDTH = 44;
-const MIN_LABEL_HEIGHT = 18;
-const MIN_SHAPE_SIZE = 14;
+const HORIZONTAL_PADDING = 7;
+const VERTICAL_PADDING = 4;
+const SHAPE_MARGIN = 3;
+const LINE_HEIGHT = 1.2;
 const MIN_FONT_SIZE = 11;
 const MAX_FONT_SIZE = 16;
+const MIN_LABEL_WIDTH = 24;
+const MAX_LABEL_WIDTH = 220;
+const MAX_LINES = 2;
+const CHAR_WIDTH_RATIO = 0.7;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
+
+const measureText = (text: string, fontSize: number) =>
+  Math.ceil(text.length * fontSize * CHAR_WIDTH_RATIO);
 
 const fitToRect = (
   x: number,
@@ -42,35 +55,63 @@ const fitToRect = (
   height,
 });
 
-const compactLayout = (
-  input: LabelInput,
-  rect: Rect
-): LabelLayout => {
-  const bounds = getBounds(input.points);
-  const size = Math.min(
-    28,
-    Math.max(12, Math.min(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY))
-  );
-  const centerX = (bounds.minX + bounds.maxX) / 2;
-  const centerY = (bounds.minY + bounds.maxY) / 2;
-  const placed = fitToRect(
-    centerX - size / 2,
-    centerY - size / 2,
-    size,
-    size,
-    rect
-  );
-  const visible =
-    bounds.maxX - bounds.minX >= MIN_SHAPE_SIZE &&
-    bounds.maxY - bounds.minY >= MIN_SHAPE_SIZE;
+const hiddenLayout = (): LabelLayout => ({
+  visible: false,
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+  fontSize: MIN_FONT_SIZE,
+  maxLines: 1,
+  text: "",
+});
 
+const wrapText = (
+  text: string,
+  fontSize: number,
+  maxWidth: number,
+  maxLines: number
+) => {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (measureText(candidate, fontSize) <= maxWidth) {
+      current = candidate;
+      continue;
+    }
+
+    if (!current || measureText(word, fontSize) > maxWidth) return null;
+    lines.push(current);
+    if (lines.length >= maxLines) return null;
+    current = word;
+  }
+
+  if (current) lines.push(current);
+  return lines.length > 0 && lines.length <= maxLines ? lines : null;
+};
+
+const fitText = (
+  text: string,
+  fontSize: number,
+  maxTextWidth: number,
+  maxLines: number
+): { lines: string[]; width: number; height: number } | null => {
+  if (maxTextWidth < 1) return null;
+
+  const lines = wrapText(text, fontSize, maxTextWidth, maxLines);
+  if (!lines) return null;
+
+  const textWidth = Math.max(
+    ...lines.map((line) => measureText(line, fontSize))
+  );
   return {
-    visible,
-    compact: true,
-    ...placed,
-    fontSize: clamp(Math.round(size * 0.5), 9, 14),
-    maxLines: 1,
-    text: (input.name ?? "").trim().slice(0, 1).toUpperCase(),
+    lines,
+    width: textWidth + HORIZONTAL_PADDING * 2,
+    height: Math.ceil(lines.length * fontSize * LINE_HEIGHT) +
+      VERTICAL_PADDING * 2,
   };
 };
 
@@ -92,94 +133,138 @@ const lineLayout = (input: LabelInput, rect: Rect): LabelLayout => {
   }
 
   const text = (input.name ?? "").trim();
-  const width = clamp(text.length * 8 + 18, 54, 190);
-  const height = 24;
-  const offset = 18;
-  const placed = fitToRect(
-    mid.x + normalX * offset - width / 2,
-    mid.y + normalY * offset - height / 2,
-    width,
-    height,
-    rect
+  const maxTextWidth = Math.min(
+    MAX_LABEL_WIDTH - HORIZONTAL_PADDING * 2,
+    rect.width - HORIZONTAL_PADDING * 2 - 4
   );
+  if (maxTextWidth < MIN_LABEL_WIDTH) return hiddenLayout();
 
-  return {
-    visible: true,
-    compact: false,
-    ...placed,
-    fontSize: 13,
-    maxLines: 1,
-    text,
-  };
+  for (let fontSize = MAX_FONT_SIZE; fontSize >= MIN_FONT_SIZE; fontSize -= 1) {
+    const fit = fitText(text, fontSize, maxTextWidth, 1);
+    if (!fit || fit.width > rect.width - 4 || fit.height > rect.height - 4) {
+      continue;
+    }
+
+    const placed = fitToRect(
+      mid.x + normalX * 18 - fit.width / 2,
+      mid.y + normalY * 18 - fit.height / 2,
+      fit.width,
+      fit.height,
+      rect
+    );
+
+    return {
+      visible: true,
+      ...placed,
+      fontSize,
+      maxLines: 1,
+      text,
+    };
+  }
+
+  return hiddenLayout();
 };
+
+const getLabelCenters = (points: number[]): Point[] => {
+  const bounds = getBounds(points);
+  const centers: Point[] = [];
+  const seen = new Set<string>();
+
+  const add = (point: Point) => {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    if (!pointInPolygon(point, points)) return;
+
+    const key = `${Math.round(point.x * 100)}:${Math.round(point.y * 100)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    centers.push(point);
+  };
+
+  add(getCentroid(points));
+  add({
+    x: (bounds.minX + bounds.maxX) / 2,
+    y: (bounds.minY + bounds.maxY) / 2,
+  });
+
+  for (const ratioY of [0.35, 0.5, 0.65, 0.2, 0.8]) {
+    for (const ratioX of [0.35, 0.5, 0.65, 0.2, 0.8]) {
+      add({
+        x: bounds.minX + (bounds.maxX - bounds.minX) * ratioX,
+        y: bounds.minY + (bounds.maxY - bounds.minY) * ratioY,
+      });
+    }
+  }
+
+  return centers;
+};
+
+const rectWithinRect = (rect: Rect, outer: Rect) =>
+  rect.x >= outer.x &&
+  rect.y >= outer.y &&
+  rect.x + rect.width <= outer.x + outer.width &&
+  rect.y + rect.height <= outer.y + outer.height;
 
 export const getLabelLayout = (
   input: LabelInput,
   mapRect: Rect
 ): LabelLayout => {
-  if (!(input.name ?? "").trim()) {
-    return {
-      visible: false,
-      compact: false,
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-      fontSize: MIN_FONT_SIZE,
-      maxLines: 1,
-      text: "",
-    };
-  }
+  const text = (input.name ?? "").trim();
+  if (!text) return hiddenLayout();
 
   if (input.kind === "line") {
     return lineLayout(input, mapRect);
   }
 
+  if (Math.floor(input.points.length / 2) < 3) return hiddenLayout();
+
   const bounds = getBounds(input.points);
   const shapeWidth = bounds.maxX - bounds.minX;
   const shapeHeight = bounds.maxY - bounds.minY;
-  const padding = Math.min(
-    LABEL_PADDING,
-    Math.max(2, Math.min(shapeWidth, shapeHeight) * 0.08)
+  const availableWidth = Math.min(
+    MAX_LABEL_WIDTH,
+    shapeWidth - SHAPE_MARGIN * 2
   );
-  const innerWidth = shapeWidth - padding * 2;
-  const innerHeight = shapeHeight - padding * 2;
+  const availableHeight = shapeHeight - SHAPE_MARGIN * 2;
 
-  if (innerWidth < MIN_LABEL_WIDTH || innerHeight < MIN_LABEL_HEIGHT) {
-    return compactLayout(input, mapRect);
+  if (availableWidth < MIN_LABEL_WIDTH || availableHeight < MIN_FONT_SIZE) {
+    return hiddenLayout();
   }
 
-  let x = bounds.minX + padding;
-  let y = bounds.minY + padding;
-  let width = innerWidth;
-  let height = innerHeight;
+  const centers = getLabelCenters(input.points);
+  if (!centers.length) return hiddenLayout();
 
-  if (input.kind === "triangle") {
-    x = bounds.minX + shapeWidth * 0.17;
-    width = shapeWidth * 0.66;
-    y = bounds.minY + shapeHeight * 0.48;
-    height = bounds.maxY - padding - y;
+  const maxTextWidth = availableWidth - HORIZONTAL_PADDING * 2;
+  const textWidthLimits = [1, 0.8, 0.65, 0.5]
+    .map((ratio) => maxTextWidth * ratio)
+    .filter((width, index, values) => width >= 6 && values.indexOf(width) === index);
+
+  for (let fontSize = MAX_FONT_SIZE; fontSize >= MIN_FONT_SIZE; fontSize -= 1) {
+    for (const limit of textWidthLimits) {
+      const fit = fitText(text, fontSize, limit, MAX_LINES);
+      if (!fit || fit.width > availableWidth || fit.height > availableHeight) {
+        continue;
+      }
+
+      for (const center of centers) {
+        const rect = {
+          x: center.x - fit.width / 2,
+          y: center.y - fit.height / 2,
+          width: fit.width,
+          height: fit.height,
+        };
+        if (!rectWithinRect(rect, mapRect)) continue;
+        if (!rectInsidePolygon(rect, input.points)) continue;
+
+        return {
+          visible: true,
+          ...rect,
+          fontSize,
+          maxLines: fit.lines.length,
+          text,
+        };
+      }
+    }
   }
 
-  const maxLines = height >= 34 ? 2 : 1;
-  const fontSize = clamp(
-    Math.floor(height / (maxLines === 2 ? 2.4 : 1.55)),
-    MIN_FONT_SIZE,
-    MAX_FONT_SIZE
-  );
-
-  if (width < MIN_LABEL_WIDTH || height < MIN_LABEL_HEIGHT) {
-    return compactLayout(input, mapRect);
-  }
-
-  const placed = fitToRect(x, y, width, height, mapRect);
-
-  return {
-    visible: true,
-    compact: false,
-    ...placed,
-    fontSize,
-    maxLines,
-    text: (input.name ?? "").trim(),
-  };
+  return hiddenLayout();
 };

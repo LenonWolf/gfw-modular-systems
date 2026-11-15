@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_MAP_SIZE, MAP_SIZE_MAX, MAP_SIZE_MIN } from "@/lib/mapas/size";
 
 // Rutas relativas de almacenamiento; las imágenes se cargan por separado.
 const imagen = z.string().max(512).regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)+$/).refine((v) => !v.split("/").includes("..")).nullable().default(null);
@@ -51,8 +52,8 @@ const figura = z.object({
 });
 export const mapaSchema = z.object({
   nombre: z.string().trim().min(1).max(100), imagenMapa: imagen,
-  ancho: z.number().int().min(1).max(20000).default(900),
-  alto: z.number().int().min(1).max(20000).default(600),
+  ancho: z.number().int().min(MAP_SIZE_MIN).max(MAP_SIZE_MAX).default(DEFAULT_MAP_SIZE.width),
+  alto: z.number().int().min(MAP_SIZE_MIN).max(MAP_SIZE_MAX).default(DEFAULT_MAP_SIZE.height),
   figuras: z.array(figura).max(500),
 }).strict();
 export const actualizarMapaSchema = mapaSchema.extend({ version: z.number().int().positive().max(2147483646) });

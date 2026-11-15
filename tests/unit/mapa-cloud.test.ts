@@ -21,10 +21,25 @@ it("envía la versión y conserva IDs, orden y referencias de imágenes", async 
   await saveWorkspace(workspace);
   const body = JSON.parse(fetchMock.mock.calls[0][1].body);
   expect(body.version).toBe(1);
+  expect(body.ancho).toBe(900);
+  expect(body.alto).toBe(600);
   expect(body.figuras[0].idFigura).toBe(map.figuras[0].idFigura);
   expect(body.figuras[0].area).toBeNull();
   expect(body.figuras[1].area.imagen).toBe("empresa/archivo.webp");
   expect(cachedWorkspace()?.version).toBe(2);
+});
+it("conserva dimensiones personalizadas al reconstruir y guardar", async () => {
+  const wide: CloudMap = { ...map, ancho: 1280, alto: 720 };
+  const workspace = hydrate(wide, "empresa");
+  expect(workspace.ancho).toBe(1280);
+  expect(workspace.alto).toBe(720);
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...wide, version: 2 })));
+  vi.stubGlobal("fetch", fetchMock);
+  await saveWorkspace(workspace);
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body.ancho).toBe(1280);
+  expect(body.alto).toBe(720);
+  expect(cachedWorkspace()).toMatchObject({ ancho: 1280, alto: 720 });
 });
 it("reconstruye y guarda las puertas de cada figura", async () => {
   const puerta = { id: "puerta-1", edge: 0, offset: 10, width: 40, swing: -1 as const };

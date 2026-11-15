@@ -64,3 +64,20 @@ it("en la demostracion el logo se queda en la demostracion", () => {
   panel(demoResources);
   expect(screen.getByRole("link", { name: /inicio de la demostración del panel/ }).getAttribute("href")).toBe("/preview/panel");
 });
+
+it("muestra los mapas guardados en solo lectura y sus áreas reales", () => {
+  const resources: PanelResources = {
+    ...demoResources,
+    maps: [{ id: "real", name: "Planta real", description: "Mapa guardado · 900 × 600 px", width: 900, height: 600, shapes: [{ id: "shape-1", kind: "square", points: [10, 10, 100, 10, 100, 100, 10, 100], fill: "#A4F4CF", areaId: "area-real" }] }],
+    areas: [{ id: "area-real", mapId: "real", name: "Recepción real", description: "Área guardada desde el editor.", x: 10, y: 10, width: 90, height: 90 }],
+  };
+  render(<CompanyPanel identity={previewIdentity} resources={resources} sessionAction={<Link href="/">Cerrar</Link>} companyLogo={<span>OE</span>} />);
+  fireEvent.click(screen.getAllByRole("button", { name: /Mapas y áreas/ })[0]);
+  expect(screen.getByRole("group", { name: /Mapa guardado Planta real/ })).toBeTruthy();
+  expect(screen.getByText("Mapa guardado · Solo lectura")).toBeTruthy();
+  expect(screen.queryByText("Esquema de ejemplo")).toBeNull();
+  expect(screen.getByLabelText("Mapa guardado")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /01.*Recepción real/ }));
+  expect(screen.getByText("Área guardada desde el editor.")).toBeTruthy();
+  expect(screen.getByText("Esta área no tiene módulos vinculados.")).toBeTruthy();
+});

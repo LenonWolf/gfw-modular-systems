@@ -62,7 +62,10 @@ describe("backend de mapas", () => {
 
   it("valida geometría, límites e imágenes", () => {
     expect(mapaSchema.safeParse(input).success).toBe(true);
+    expect(mapaSchema.safeParse({ ...input, ancho: 240, alto: 4096 }).success).toBe(true);
     expect(mapaSchema.safeParse({ ...input, ancho: 0 }).success).toBe(false);
+    expect(mapaSchema.safeParse({ ...input, ancho: 239 }).success).toBe(false);
+    expect(mapaSchema.safeParse({ ...input, alto: 4097 }).success).toBe(false);
     expect(mapaSchema.safeParse({ ...input, imagenMapa: "data:image/png;base64,xxx" }).success).toBe(false);
     expect(mapaSchema.safeParse({ ...input, figuras: [{ ...input.figuras[0], tipo: "POLIGONO" }] }).success).toBe(false);
   });

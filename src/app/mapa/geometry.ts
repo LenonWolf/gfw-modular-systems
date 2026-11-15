@@ -172,6 +172,88 @@ export const pointsWithinRect = (points: number[], rect: Rect) => {
   );
 };
 
+const pointOnSegment = (point: Point, start: Point, end: Point) => {
+  const cross =
+    (point.x - start.x) * (end.y - start.y) -
+    (point.y - start.y) * (end.x - start.x);
+  if (Math.abs(cross) > 1e-7) return false;
+
+  const dot =
+    (point.x - start.x) * (end.x - start.x) +
+    (point.y - start.y) * (end.y - start.y);
+  if (dot < -1e-7) return false;
+
+  const lengthSquared =
+    (end.x - start.x) ** 2 + (end.y - start.y) ** 2;
+  return dot <= lengthSquared + 1e-7;
+};
+
+export const pointInPolygon = (point: Point, points: number[]) => {
+  const count = Math.floor(points.length / 2);
+  if (count < 3) return false;
+
+  let inside = false;
+  for (let index = 0, previous = count - 1; index < count; previous = index++) {
+    const start = {
+      x: points[previous * 2],
+      y: points[previous * 2 + 1],
+    };
+    const end = { x: points[index * 2], y: points[index * 2 + 1] };
+
+    if (pointOnSegment(point, start, end)) return true;
+
+    const intersects =
+      start.y > point.y !== end.y > point.y &&
+      point.x <
+        ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) +
+          start.x;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+};
+
+export const rectInsidePolygon = (rect: Rect, points: number[]) => {
+  if (Math.floor(points.length / 2) < 3) return false;
+
+  const right = rect.x + rect.width;
+  const bottom = rect.y + rect.height;
+  const corners = [
+    { x: rect.x, y: rect.y },
+    { x: right, y: rect.y },
+    { x: right, y: bottom },
+    { x: rect.x, y: bottom },
+  ];
+  if (corners.some((corner) => !pointInPolygon(corner, points))) {
+    return false;
+  }
+  if (
+    !pointInPolygon(
+      { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 },
+      points
+    )
+  ) {
+    return false;
+  }
+
+  const spacing = Math.max(4, Math.min(rect.width, rect.height) / 4);
+  const horizontalSamples = Math.max(1, Math.ceil(rect.width / spacing));
+  const verticalSamples = Math.max(1, Math.ceil(rect.height / spacing));
+
+  for (let index = 0; index <= horizontalSamples; index += 1) {
+    const x = rect.x + (rect.width * index) / horizontalSamples;
+    if (!pointInPolygon({ x, y: rect.y }, points)) return false;
+    if (!pointInPolygon({ x, y: bottom }, points)) return false;
+  }
+
+  for (let index = 0; index <= verticalSamples; index += 1) {
+    const y = rect.y + (rect.height * index) / verticalSamples;
+    if (!pointInPolygon({ x: rect.x, y }, points)) return false;
+    if (!pointInPolygon({ x: right, y }, points)) return false;
+  }
+
+  return true;
+};
+
 export const clampTranslationToBounds = ({
   points,
   dx,

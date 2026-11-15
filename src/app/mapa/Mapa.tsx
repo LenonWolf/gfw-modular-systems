@@ -4,11 +4,13 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import { DEFAULT_MAP_SIZE, type MapSize } from "@/lib/mapas/size";
 import {
   Stage,
   Layer,
@@ -81,19 +83,17 @@ import {
   type Door,
 } from "./doors";
 import { getLabelLayout } from "./labels";
-import type { Shape, Tool } from "./types";
+import {
+  createHistorySnapshot,
+  popHistorySnapshot,
+  pushHistorySnapshot,
+  type MapHistorySnapshot,
+} from "./history";
+import type { AreaRecord, Shape, Tool } from "./types";
 import MapControls from "./MapControls";
 import AreaPanel from "./AreaPanel";
 import { cachedWorkspace, cacheWorkspace } from "./cloud";
 
-const MAP_WIDTH = 900;
-const MAP_HEIGHT = 600;
-const MAP_RECT: GeometryRect = {
-  x: 0,
-  y: 0,
-  width: MAP_WIDTH,
-  height: MAP_HEIGHT,
-};
 const GUIDE_EXTENT = 100000;
 const MARQUEE_MIN_SIZE = 3;
 
@@ -160,7 +160,6 @@ const toolButtonClass = (active: boolean) =>
 
 export default function Mapa() {
   const stageRef = useRef<Konva.Stage>(null);
-  const borderLayerRef = useRef<Konva.Layer>(null);
   const gridLayerRef = useRef<Konva.Layer>(null);
   const nextId = useRef(1);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,9 +170,24 @@ export default function Mapa() {
   const marqueeRectRef = useRef<GeometryRect | null>(null);
   const marqueeActiveRef = useRef(false);
   const panModeRef = useRef(false);
+  const rightPanRef = useRef<{
+    stageX: number;
+    stageY: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const rightPanMovedRef = useRef(false);
   const selectedIdsRef = useRef<number[]>([]);
+  const shapesRef = useRef<Shape[]>([]);
+  const undoStackRef = useRef<MapHistorySnapshot[]>([]);
+  const redoStackRef = useRef<MapHistorySnapshot[]>([]);
 
   const [shapes, setShapes] = useState<Shape[]>([]);
+  const [mapSize, setMapSize] = useState<MapSize>(DEFAULT_MAP_SIZE);
+  const mapRect = useMemo<GeometryRect>(
+    () => ({ x: 0, y: 0, width: mapSize.width, height: mapSize.height }),
+    [mapSize.height, mapSize.width]
+  );
   const [cloudBusy, setCloudBusy] = useState(true);
   const [backgroundSrc, setBackgroundSrc] = useState<string | null>(null);
   const [backgroundImage, setBackgroundImage] = useState<HTMLImageElement | null>(null);
@@ -186,6 +200,13 @@ export default function Mapa() {
     image.src = backgroundSrc;
     return () => { active = false; };
   }, [backgroundSrc]);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.scale({ x: 1, y: 1 });
+    stage.position({ x: 0, y: 0 });
+    stage.batchDraw();
+  }, [mapSize.height, mapSize.width]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [tool, setTool] = useState<Tool>("select");
@@ -213,6 +234,10 @@ export default function Mapa() {
     value: string;
   } | null>(null);
 
+  useEffect(() => {
+    shapesRef.current = shapes;
+  }, [shapes]);
+
   const applySelection = useCallback((ids: number[]) => {
     const next = Array.from(new Set(ids));
     selectedIdsRef.current = next;
@@ -220,10 +245,95 @@ export default function Mapa() {
     setSelectionRotation(0);
   }, []);
 
+  const captureSnapshot = useCallback(
+    (areas: AreaRecord[] = []) =>
+      createHistorySnapshot(shapesRef.current, selectedIdsRef.current, areas),
+    []
+  );
+
+  const pushUndoSnapshot = useCallback((snapshot: MapHistorySnapshot) => {
+    undoStackRef.current = pushHistorySnapshot(undoStackRef.current, snapshot);
+    redoStackRef.current = [];
+  }, []);
+
+  const recordUndo = useCallback(
+    (areas: AreaRecord[] = []) => pushUndoSnapshot(captureSnapshot(areas)),
+    [captureSnapshot, pushUndoSnapshot]
+  );
+
+  const resetHistory = useCallback(() => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+  }, []);
+
+  const restoreSnapshot = useCallback(
+    (snapshot: MapHistorySnapshot) => {
+      const copy = createHistorySnapshot(
+        snapshot.shapes,
+        snapshot.selection,
+        snapshot.areas
+      );
+
+      for (const area of copy.areas) upsertArea(area);
+
+      const next = copy.shapes;
+      for (const shape of next) {
+        if (!shape.areaId) continue;
+        const area = getArea(shape.areaId);
+        if (!area) continue;
+        if (shape.name && area.name !== shape.name) {
+          updateAreaName(shape.areaId, shape.name);
+        }
+        updateAreaShape(shape.areaId, shapeSnapshot(shape));
+      }
+
+      shapesRef.current = next;
+      setShapes(next);
+
+      const ids = new Set(next.map((shape) => shape.id));
+      applySelection(copy.selection.filter((id) => ids.has(id)));
+      setDraftPoints([]);
+      setGuides([]);
+      setPresetPreview(null);
+      setLabelEditor(null);
+      setInfoDialogOpen(false);
+      setAreaShapeId(null);
+      setAreaNameError("");
+      setTool("select");
+    },
+    [applySelection]
+  );
+
+  const undo = useCallback(() => {
+    const { snapshot, rest } = popHistorySnapshot(undoStackRef.current);
+    if (!snapshot) return;
+
+    undoStackRef.current = rest;
+    redoStackRef.current = pushHistorySnapshot(
+      redoStackRef.current,
+      captureSnapshot()
+    );
+    restoreSnapshot(snapshot);
+  }, [captureSnapshot, restoreSnapshot]);
+
+  const redo = useCallback(() => {
+    const { snapshot, rest } = popHistorySnapshot(redoStackRef.current);
+    if (!snapshot) return;
+
+    redoStackRef.current = rest;
+    undoStackRef.current = pushHistorySnapshot(
+      undoStackRef.current,
+      captureSnapshot()
+    );
+    restoreSnapshot(snapshot);
+  }, [captureSnapshot, restoreSnapshot]);
+
   const replaceShapes = useCallback((loaded: Shape[]) => {
     nextId.current = Math.max(0, ...loaded.map((shape) => shape.id)) + 1;
+    shapesRef.current = loaded;
+    resetHistory();
     setShapes(loaded); applySelection([]); setDraftPoints([]);
-  }, [applySelection, setShapes, setDraftPoints]);
+  }, [applySelection, setShapes, setDraftPoints, resetHistory]);
 
   const cacheBeforeArea = (nextShapes: Shape[]) => {
     const workspace = cachedWorkspace();
@@ -290,13 +400,14 @@ export default function Mapa() {
 
     return clampPointToRect(
       { x: snapped.x, y: snapped.y },
-      MAP_RECT
+      mapRect
     );
   };
 
   const addPresetShape = (kind: "square" | "triangle", x: number, y: number) => {
-    const center = getPresetCenter(kind, x, y, MAP_RECT);
+    const center = getPresetCenter(kind, x, y, mapRect);
     const points = buildPresetPoints(kind, center.x, center.y);
+    recordUndo();
     const id = nextId.current++;
 
     setShapes((prev) => [...prev, { id, kind, points, fill: fillColor }]);
@@ -306,6 +417,7 @@ export default function Mapa() {
   };
 
   const addLine = (x1: number, y1: number, x2: number, y2: number) => {
+    recordUndo();
     const id = nextId.current++;
 
     setShapes((prev) => [
@@ -340,6 +452,7 @@ export default function Mapa() {
 
       if (clean.length < 6) return;
 
+      recordUndo();
       const id = nextId.current++;
       setShapes((prev) => [
         ...prev,
@@ -349,20 +462,25 @@ export default function Mapa() {
       applySelection([id]);
       setTool("select");
     },
-    [applySelection, fillColor, setDraftPoints, setTool]
+    [applySelection, fillColor, recordUndo, setDraftPoints, setTool]
   );
 
   const handleDeleteSelected = useCallback(() => {
     if (selectedIdsRef.current.length === 0) return;
     const ids = new Set(selectedIdsRef.current);
+    const areas: AreaRecord[] = [];
 
     for (const shape of shapes) {
-      if (ids.has(shape.id) && shape.areaId) deleteArea(shape.areaId);
+      if (!ids.has(shape.id) || !shape.areaId) continue;
+      const area = getArea(shape.areaId);
+      if (area) areas.push(area);
+      deleteArea(shape.areaId);
     }
 
+    recordUndo(areas);
     setShapes((prev) => prev.filter((shape) => !ids.has(shape.id)));
     applySelection([]);
-  }, [applySelection, shapes]);
+  }, [applySelection, recordUndo, shapes]);
 
   const snapSessionRef = useRef(createSnapSession());
 
@@ -370,6 +488,9 @@ export default function Mapa() {
     ids: number[];
     points: Record<number, number[]>;
     startPointer: Point;
+    snapshot: MapHistorySnapshot;
+    lastDx: number;
+    lastDy: number;
   } | null>(null);
 
   const vertexDragOriginRef = useRef<{
@@ -377,6 +498,8 @@ export default function Mapa() {
     anchor: number;
     original: Point;
     startPointer: Point;
+    snapshot: MapHistorySnapshot;
+    moved: boolean;
   } | null>(null);
 
   const rotateOriginRef = useRef<{
@@ -388,6 +511,7 @@ export default function Mapa() {
     startPointerAngle: number;
     handleRadius: number;
     appliedDelta: number;
+    snapshot: MapHistorySnapshot;
   } | null>(null);
 
   const handleShapeDragStart = (shape: Shape) => {
@@ -408,7 +532,14 @@ export default function Mapa() {
     const startPointer =
       stageRef.current?.getRelativePointerPosition() ?? { x: 0, y: 0 };
     clearSnapSession(snapSessionRef.current);
-    shapeDragOriginRef.current = { ids, points, startPointer };
+    shapeDragOriginRef.current = {
+      ids,
+      points,
+      startPointer,
+      snapshot: captureSnapshot(),
+      lastDx: 0,
+      lastDy: 0,
+    };
   };
 
   const handleShapeDragMove = (
@@ -439,9 +570,11 @@ export default function Mapa() {
       points: combined,
       dx: snapped.dx,
       dy: snapped.dy,
-      rect: MAP_RECT,
+      rect: mapRect,
     });
 
+    origin.lastDx = clamped.dx;
+    origin.lastDy = clamped.dy;
     setGuides(snapped.guides);
     setShapes((prev) =>
       prev.map((shape) => {
@@ -459,6 +592,10 @@ export default function Mapa() {
 
   const handleShapeDragEnd = (e: Konva.KonvaEventObject<DragEvent>) => {
     e.target.position({ x: 0, y: 0 });
+    const origin = shapeDragOriginRef.current;
+    if (origin && (Math.abs(origin.lastDx) > 0.01 || Math.abs(origin.lastDy) > 0.01)) {
+      pushUndoSnapshot(origin.snapshot);
+    }
     shapeDragOriginRef.current = null;
     clearSnapSession(snapSessionRef.current);
     setGuides([]);
@@ -481,6 +618,8 @@ export default function Mapa() {
         y: shape.points[anchor * 2 + 1],
       },
       startPointer: pointer,
+      snapshot: captureSnapshot(),
+      moved: false,
     };
   };
 
@@ -512,9 +651,12 @@ export default function Mapa() {
     });
     const finalPoint = clampPointToRect(
       { x: snapped.dx + raw.x, y: snapped.dy + raw.y },
-      MAP_RECT
+      mapRect
     );
 
+    origin.moved =
+      Math.abs(finalPoint.x - origin.original.x) > 0.01 ||
+      Math.abs(finalPoint.y - origin.original.y) > 0.01;
     e.target.position(finalPoint);
     setGuides(snapped.guides);
     setShapes((prev) =>
@@ -531,6 +673,7 @@ export default function Mapa() {
   const handleVertexDragEnd = () => {
     const origin = vertexDragOriginRef.current;
     if (origin) {
+      if (origin.moved) pushUndoSnapshot(origin.snapshot);
       setShapes((prev) =>
         prev.map((shape) =>
           shape.id === origin.id && shape.doors?.length
@@ -577,6 +720,7 @@ export default function Mapa() {
       startPointerAngle,
       handleRadius: getMaxRadius(combined, center) + ROTATE_HANDLE_OFFSET,
       appliedDelta: 0,
+      snapshot: captureSnapshot(),
     };
   };
 
@@ -607,7 +751,7 @@ export default function Mapa() {
       rotatePoints(origin.points[id], origin.center, appliedDelta)
     );
 
-    if (!pointsWithinRect(combined, MAP_RECT)) {
+    if (!pointsWithinRect(combined, mapRect)) {
       const currentRotation = origin.rotation + origin.appliedDelta;
       e.target.position({
         x: origin.center.x + Math.sin(currentRotation) * origin.handleRadius,
@@ -640,6 +784,10 @@ export default function Mapa() {
   };
 
   const handleRotateEnd = () => {
+    const origin = rotateOriginRef.current;
+    if (origin && Math.abs(origin.appliedDelta) > 0.01) {
+      pushUndoSnapshot(origin.snapshot);
+    }
     rotateOriginRef.current = null;
     setGuides([]);
   };
@@ -656,8 +804,9 @@ export default function Mapa() {
         rotatePoints(shape.points, center, delta)
       );
 
-      if (!pointsWithinRect(rotated, MAP_RECT)) return;
+      if (!pointsWithinRect(rotated, mapRect)) return;
 
+      recordUndo();
       setShapes((prev) =>
         prev.map((shape) => {
           if (!ids.includes(shape.id)) return shape;
@@ -673,7 +822,7 @@ export default function Mapa() {
         setSelectionRotation((current) => current + delta);
       }
     },
-    [shapes]
+    [mapRect, recordUndo, shapes]
   );
 
   const addDoorToShape = (shape: Shape, point: { x: number; y: number }) => {
@@ -688,6 +837,7 @@ export default function Mapa() {
       return;
     }
 
+    recordUndo();
     setShapes((prev) =>
       prev.map((item) =>
         item.id === shape.id
@@ -699,6 +849,7 @@ export default function Mapa() {
   };
 
   const removeDoor = (shapeId: number, doorId: string) => {
+    recordUndo();
     setShapes((prev) =>
       prev.map((shape) =>
         shape.id === shapeId
@@ -709,6 +860,7 @@ export default function Mapa() {
   };
 
   const toggleDoorSwing = (shapeId: number, doorId: string) => {
+    recordUndo();
     setShapes((prev) =>
       prev.map((shape) =>
         shape.id === shapeId
@@ -780,13 +932,14 @@ export default function Mapa() {
   };
 
   const handleStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (e.evt.button !== 0) return;
     if (tool !== "select" || panModeRef.current) return;
     if (e.target !== e.target.getStage()) return;
 
     const pointer = e.target.getStage()?.getRelativePointerPosition();
     if (!pointer) return;
 
-    const start = clampPointToRect(pointer, MAP_RECT);
+    const start = clampPointToRect(pointer, mapRect);
     const rect: GeometryRect = { x: start.x, y: start.y, width: 0, height: 0 };
 
     marqueeStartRef.current = start;
@@ -805,7 +958,7 @@ export default function Mapa() {
           tool,
           point.x,
           point.y,
-          MAP_RECT
+          mapRect
         );
         setPresetPreview(buildPresetPoints(tool, center.x, center.y));
       } else {
@@ -819,7 +972,7 @@ export default function Mapa() {
     const pointer = e.target.getStage()?.getRelativePointerPosition();
     if (!pointer) return;
 
-    const end = clampPointToRect(pointer, MAP_RECT);
+    const end = clampPointToRect(pointer, mapRect);
     const rect: GeometryRect = {
       x: Math.min(start.x, end.x),
       y: Math.min(start.y, end.y),
@@ -863,7 +1016,7 @@ export default function Mapa() {
     shape: Shape,
     e: Konva.KonvaEventObject<MouseEvent>
   ) => {
-    if (panModeRef.current) return;
+    if (e.evt.button !== 0 || panModeRef.current) return;
 
     const additive = e.evt.shiftKey || e.evt.metaKey || e.evt.ctrlKey;
     const current = selectedIdsRef.current;
@@ -880,16 +1033,6 @@ export default function Mapa() {
     if (!current.includes(shape.id)) {
       applySelection([shape.id]);
     }
-  };
-
-  const syncBorder = () => {
-    const stage = stageRef.current;
-    const border = borderLayerRef.current;
-    if (!stage || !border) return;
-
-    const scale = stage.scaleX() || 1;
-    border.scale({ x: 1 / scale, y: 1 / scale });
-    border.position({ x: -stage.x() / scale, y: -stage.y() / scale });
   };
 
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
@@ -916,7 +1059,6 @@ export default function Mapa() {
       x: pointer.x - mousePointTo.x * newScale,
       y: pointer.y - mousePointTo.y * newScale,
     });
-    syncBorder();
     stage.batchDraw();
   };
 
@@ -963,6 +1105,7 @@ export default function Mapa() {
       const result = updateAreaName(shape.areaId, cleanName);
       if (!result.ok) return result;
 
+      recordUndo();
       const next = shapes.map((item) =>
         item.id === shape.id ? { ...item, name: cleanName } : item
       );
@@ -978,6 +1121,7 @@ export default function Mapa() {
     const result = upsertArea(record);
     if (!result.ok) return result;
 
+    recordUndo();
     const next = shapes.map((item) =>
       item.id === shape.id
         ? { ...item, name: record.name, areaId: record.id }
@@ -1026,7 +1170,7 @@ export default function Mapa() {
     const stage = stageRef.current;
     if (!stage || !shape.name) return;
 
-    const layout = getLabelLayout(shape, MAP_RECT);
+    const layout = getLabelLayout(shape, mapRect);
     if (!layout.visible) return;
 
     const scale = stage.scaleX() || 1;
@@ -1069,6 +1213,87 @@ export default function Mapa() {
   }, [tool, panMode]);
 
   useEffect(() => {
+    const stage = stageRef.current;
+    const container = stage?.container();
+    if (!stage || !container) return;
+
+    const resetCursor = () => {
+      container.style.cursor =
+        tool !== "select"
+          ? "crosshair"
+          : panModeRef.current
+            ? "grab"
+            : "default";
+    };
+
+    const handleMouseDown = (event: MouseEvent) => {
+      if (event.button !== 2) return;
+      event.preventDefault();
+      rightPanRef.current = {
+        stageX: stage.x(),
+        stageY: stage.y(),
+        startX: event.clientX,
+        startY: event.clientY,
+      };
+      rightPanMovedRef.current = false;
+      container.style.cursor = "grabbing";
+    };
+
+    const handleMouseMove = (event: MouseEvent) => {
+      const origin = rightPanRef.current;
+      if (!origin) return;
+      if ((event.buttons & 2) === 0) {
+        rightPanRef.current = null;
+        resetCursor();
+        return;
+      }
+      event.preventDefault();
+
+      const dx = event.clientX - origin.startX;
+      const dy = event.clientY - origin.startY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+        rightPanMovedRef.current = true;
+      }
+
+      stage.position({ x: origin.stageX + dx, y: origin.stageY + dy });
+      stage.batchDraw();
+    };
+
+    const handleMouseUp = (event: MouseEvent) => {
+      if (event.button !== 2 || !rightPanRef.current) return;
+      event.preventDefault();
+      rightPanRef.current = null;
+      resetCursor();
+    };
+
+    const handleContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      if (rightPanMovedRef.current) event.stopImmediatePropagation();
+    };
+
+    const handleWindowBlur = () => {
+      if (!rightPanRef.current) return;
+      rightPanRef.current = null;
+      resetCursor();
+    };
+
+    container.addEventListener("mousedown", handleMouseDown);
+    container.addEventListener("contextmenu", handleContextMenu, true);
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("blur", handleWindowBlur);
+
+    return () => {
+      container.removeEventListener("mousedown", handleMouseDown);
+      container.removeEventListener("contextmenu", handleContextMenu, true);
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+      window.removeEventListener("blur", handleWindowBlur);
+      rightPanRef.current = null;
+    };
+  }, [tool]);
+
+  useEffect(() => {
     const isTypingTarget = (target: EventTarget | null) => {
       const element = target as HTMLElement | null;
       return Boolean(
@@ -1084,9 +1309,16 @@ export default function Mapa() {
       if (cloudBusy) return;
       if (isTypingTarget(event.target)) return;
 
-      if (event.code === "Space") {
+      if ((event.ctrlKey || event.metaKey) && event.code === "KeyZ") {
+        if (infoDialogOpen || areaPanelOpen || labelEditor) return;
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+        return;
+      }
+
+      if (event.code === "KeyH") {
         if (!event.repeat) {
-          event.preventDefault();
           panModeRef.current = true;
           setPanMode(true);
         }
@@ -1133,7 +1365,7 @@ export default function Mapa() {
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.code === "Space") {
+      if (event.code === "KeyH") {
         panModeRef.current = false;
         setPanMode(false);
       }
@@ -1153,7 +1385,7 @@ export default function Mapa() {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, cloudBusy]);
+  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor]);
 
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selectedShapes = shapes.filter((shape) =>
@@ -1187,16 +1419,17 @@ export default function Mapa() {
         </Link>
       </nav>
       <h1 className="text-4xl font-bold mb-4">Crear Mapa</h1>
-      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} />
+      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} />
 
       <div inert={cloudBusy} aria-busy={cloudBusy} className="flex flex-row items-start gap-4">
-        <div className="relative flex flex-col">
+        <div className="relative flex max-w-full flex-col overflow-auto">
           <Stage
             ref={stageRef}
-            width={MAP_WIDTH}
-            height={MAP_HEIGHT}
+            width={mapSize.width}
+            height={mapSize.height}
             draggable={tool === "select" && panMode}
             onWheel={handleWheel}
+            onContextMenu={(event) => event.evt.preventDefault()}
             onClick={handleStageClick}
             onDblClick={handleStageDblClick}
             onMouseMove={handleStageMouseMove}
@@ -1207,12 +1440,8 @@ export default function Mapa() {
               const container = e.target.getStage()?.container();
               if (container) container.style.cursor = "grabbing";
             }}
-            onDragMove={(e) => {
-              if (e.target === e.target.getStage()) syncBorder();
-            }}
             onDragEnd={(e) => {
               if (e.target !== e.target.getStage()) return;
-              syncBorder();
               const container = e.target.getStage()?.container();
               if (container) {
                 container.style.cursor = panModeRef.current ? "grab" : "default";
@@ -1220,7 +1449,7 @@ export default function Mapa() {
             }}
           >
             <Layer listening={false}>
-              {backgroundSrc && backgroundImage && <KonvaImage image={backgroundImage} width={MAP_WIDTH} height={MAP_HEIGHT} />}
+              {backgroundSrc && backgroundImage && <KonvaImage image={backgroundImage} width={mapSize.width} height={mapSize.height} />}
             </Layer>
             <Layer
               ref={gridLayerRef}
@@ -1300,12 +1529,13 @@ export default function Mapa() {
                       listening={tool === "select" && !panMode}
                       draggable={tool === "select" && !panMode}
                       onMouseEnter={(e) => {
-                        if (panModeRef.current) return;
+                        if (panModeRef.current || rightPanRef.current) return;
                         setHoveredId(shape.id);
                         const container = e.target.getStage()?.container();
                         if (container) container.style.cursor = "move";
                       }}
                       onMouseLeave={(e) => {
+                        if (rightPanRef.current) return;
                         setHoveredId(null);
                         const container = e.target.getStage()?.container();
                         if (container) {
@@ -1329,7 +1559,7 @@ export default function Mapa() {
                           key={`${shape.id}-${door.id}`}
                           listening={tool === "select" && !panMode}
                           onMouseDown={(event) => {
-                            if (panModeRef.current) return;
+                            if (event.evt.button !== 0 || panModeRef.current) return;
                             event.cancelBubble = true;
                             applySelection([shape.id]);
                           }}
@@ -1344,6 +1574,7 @@ export default function Mapa() {
                           onContextMenu={(event) => {
                             event.evt.preventDefault();
                             event.cancelBubble = true;
+                            if (rightPanMovedRef.current) return;
                             removeDoor(shape.id, door.id);
                           }}
                         >
@@ -1502,12 +1733,13 @@ export default function Mapa() {
                           }
                           onDragEnd={handleVertexDragEnd}
                           onMouseEnter={(e) => {
-                            if (panModeRef.current) return;
+                            if (panModeRef.current || rightPanRef.current) return;
                             const container =
                               e.target.getStage()?.container();
                             if (container) container.style.cursor = "move";
                           }}
                           onMouseLeave={(e) => {
+                            if (rightPanRef.current) return;
                             const container =
                               e.target.getStage()?.container();
                             if (container) {
@@ -1549,11 +1781,12 @@ export default function Mapa() {
                       listening={!panMode}
                       draggable={!panMode}
                       onMouseEnter={(e) => {
-                        if (panModeRef.current) return;
+                        if (panModeRef.current || rightPanRef.current) return;
                         const container = e.target.getStage()?.container();
                         if (container) container.style.cursor = "grab";
                       }}
                       onMouseLeave={(e) => {
+                        if (rightPanRef.current) return;
                         const container = e.target.getStage()?.container();
                         if (container) {
                           container.style.cursor = panModeRef.current
@@ -1575,7 +1808,7 @@ export default function Mapa() {
                   return null;
                 }
 
-                const layout = getLabelLayout(shape, MAP_RECT);
+                const layout = getLabelLayout(shape, mapRect);
                 if (!layout.visible || !layout.text) return null;
 
                 return (
@@ -1584,16 +1817,17 @@ export default function Mapa() {
                     x={layout.x}
                     y={layout.y}
                     onMouseDown={(event) => {
-                      if (panModeRef.current) return;
+                      if (event.evt.button !== 0 || panModeRef.current) return;
                       event.cancelBubble = true;
                       applySelection([shape.id]);
                     }}
                     onMouseEnter={(event) => {
-                      if (panModeRef.current) return;
+                      if (panModeRef.current || rightPanRef.current) return;
                       const container = event.target.getStage()?.container();
                       if (container) container.style.cursor = "text";
                     }}
                     onMouseLeave={(event) => {
+                      if (rightPanRef.current) return;
                       const container = event.target.getStage()?.container();
                       if (container) {
                         container.style.cursor = panModeRef.current
@@ -1616,7 +1850,7 @@ export default function Mapa() {
                       fill="rgba(164, 244, 207, 0.94)"
                       stroke="#315C48"
                       strokeWidth={1}
-                      cornerRadius={layout.compact ? layout.width / 2 : 6}
+                      cornerRadius={6}
                     />
                     <Text
                       width={layout.width}
@@ -1627,10 +1861,9 @@ export default function Mapa() {
                       fill="#113323"
                       align="center"
                       verticalAlign="middle"
-                      padding={layout.compact ? 0 : 4}
+                      padding={0}
                       wrap={layout.maxLines > 1 ? "word" : "none"}
-                      lineHeight={1.15}
-                      ellipsis
+                      lineHeight={1.2}
                       listening={false}
                     />
                   </Group>
@@ -1638,12 +1871,12 @@ export default function Mapa() {
               })}
             </Layer>
 
-            <Layer ref={borderLayerRef} listening={false}>
+            <Layer listening={false}>
               <Rect
                 x={0}
                 y={0}
-                width={MAP_WIDTH}
-                height={MAP_HEIGHT}
+                width={mapSize.width}
+                height={mapSize.height}
                 stroke="#315c48"
                 strokeWidth={4}
               />
@@ -1700,10 +1933,10 @@ export default function Mapa() {
           {tool === "select" && (
             <p className="mt-2 max-w-[800px] text-sm text-zinc-600">
               {selectedIds.length > 1
-                ? `${selectedIds.length} figuras seleccionadas · arrastra para mover el grupo · Alt para giro libre · Supr para borrar · Space+arrastrar para mover el mapa`
+                ? `${selectedIds.length} figuras seleccionadas · arrastra para mover el grupo · Alt para giro libre · Supr para borrar · Clic derecho+arrastrar para mover el mapa`
                 : selectedIds.length === 1
-                  ? "Arrastra el tirador superior para girar · Alt para giro libre · [ ] pasos de 15° · Shift/Ctrl+clic para multiselección · Doble clic en una puerta cambia su sentido · clic derecho la elimina · Space+arrastrar para mover el mapa"
-                  : "Arrastra en el vacío para seleccionar varias figuras · Shift/Ctrl+clic para sumar · Space+arrastrar para mover el mapa · Rueda para zoom"}
+                  ? "Arrastra el tirador superior para girar · Alt para giro libre · [ ] pasos de 15° · Shift/Ctrl+clic para multiselección · Doble clic en una puerta cambia su sentido · clic derecho sin arrastrar la elimina · Clic derecho+arrastrar para mover el mapa"
+                  : "Arrastra en el vacío para seleccionar varias figuras · Shift/Ctrl+clic para sumar · Clic derecho+arrastrar para mover el mapa · Rueda para zoom"}
             </p>
           )}
         </div>
