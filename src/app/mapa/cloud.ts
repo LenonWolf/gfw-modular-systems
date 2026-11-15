@@ -9,11 +9,26 @@ const kinds = { line: "LINEA", square: "CUADRADO", triangle: "TRIANGULO", polygo
 const reverse: Record<string, ShapeKind> = { LINEA: "line", CUADRADO: "square", TRIANGULO: "triangle", POLIGONO: "polygon" };
 type CloudArea = { idArea: string; nombre: string; descripcion: string; imagen: string | null; createdAt: string; updatedAt: string };
 export type CloudMap = { idMapa: string; nombre: string; version: number; ancho: number; alto: number; imagenMapa: string | null; figuras: { idFigura: string; tipo: string; vertices: { x: number; y: number }[]; color: string | null; rotacion: number; puertas?: unknown; area: CloudArea | null }[] };
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, cache: "no-store" });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "No se pudo completar la operación");
-  return data;
+  const text = await response.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* respuesta no JSON */ }
+  if (!response.ok) {
+    const message =
+      typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
+        ? data.error
+        : "No se pudo completar la operación";
+    throw new ApiError(response.status, message);
+  }
+  if (text && data === null) throw new ApiError(502, "Respuesta inválida del servidor");
+  return data as T;
 }
 export function cacheWorkspace(workspace: Workspace) {
   sessionStorage.setItem(DRAFT_KEY, JSON.stringify(workspace));

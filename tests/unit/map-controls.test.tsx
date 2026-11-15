@@ -2,10 +2,23 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import MapControls from "@/app/mapa/MapControls";
+import { ApiError } from "@/app/mapa/cloud";
 import { DEFAULT_MAP_SIZE } from "@/lib/mapas/size";
 import type { Shape } from "@/app/mapa/types";
 const mock = vi.hoisted(() => ({ api: vi.fn(), save: vi.fn(), hydrate: vi.fn(), cache: vi.fn(), cached: vi.fn() }));
-vi.mock("@/app/mapa/cloud", () => ({ api: mock.api, saveWorkspace: mock.save, hydrate: mock.hydrate, cacheWorkspace: mock.cache, cachedWorkspace: mock.cached }));
+vi.mock("@/app/mapa/cloud", () => ({
+  api: mock.api,
+  saveWorkspace: mock.save,
+  hydrate: mock.hydrate,
+  cacheWorkspace: mock.cache,
+  cachedWorkspace: mock.cached,
+  ApiError: class ApiError extends Error {
+    constructor(public status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+    }
+  },
+}));
 const workspace = { owner: "empresa", nombre: "Mi mapa", ancho: 900, alto: 600, shapes: [] };
 const renderControls = (shapes: Shape[] = []) => {
   const onSize = vi.fn();
@@ -15,7 +28,7 @@ const renderControls = (shapes: Shape[] = []) => {
 beforeEach(() => {
   vi.resetAllMocks();
   mock.cached.mockReturnValue(null);
-  mock.api.mockImplementation((url: string) => Promise.resolve(url === "/api/auth/session" ? { user: { idEmp: "empresa" } } : []));
+  mock.api.mockImplementation((url: string) => Promise.resolve(url === "/api/auth/session" ? { user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false } : []));
 });
 afterEach(cleanup);
 it("inicia con sesión y guarda el mapa completo desde el botón", async () => {
@@ -31,7 +44,7 @@ it("inicia con sesión y guarda el mapa completo desde el botón", async () => {
 it("permite editar y guardar aunque falle la lista de mapas", async () => {
   let listCalls = 0;
   mock.api.mockImplementation((url: string) => {
-    if (url === "/api/auth/session") return Promise.resolve({ user: { idEmp: "empresa" } });
+    if (url === "/api/auth/session") return Promise.resolve({ user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false });
     listCalls += 1;
     return listCalls === 1 ? Promise.reject(new Error("Lista no disponible")) : Promise.resolve([]);
   });
@@ -53,7 +66,7 @@ it("permite reintentar cuando falla la sesión inicial", async () => {
     sessionCalls += 1;
     return sessionCalls === 1
       ? Promise.reject(new Error("Sesión no disponible"))
-      : Promise.resolve({ user: { idEmp: "empresa" } });
+      : Promise.resolve({ user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false });
   });
   renderControls();
 
@@ -62,6 +75,30 @@ it("permite reintentar cuando falla la sesión inicial", async () => {
 
   await screen.findByText(/Listo\. Pulsa/);
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(false);
+});
+
+it("no permite editar y ofrece iniciar sesión cuando la sesión expiró", async () => {
+  mock.api.mockImplementation((url: string) => {
+    if (url === "/api/auth/session") return Promise.resolve({ user: { idEmp: "empresa", idAdmin: "admin" }, invalido: true, authError: false });
+    return Promise.resolve([]);
+  });
+  renderControls();
+
+  await screen.findByText(/Tu sesión expiró/);
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
+  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(true);
+});
+
+it("ofrece iniciar sesión si guardar responde 401 sin borrar el borrador", async () => {
+  mock.save.mockRejectedValue(new ApiError(401, "No autenticado"));
+  renderControls();
+  await screen.findByText(/Listo\. Pulsa/);
+
+  fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
+
+  await screen.findByText(/Tu sesión expiró/);
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
+  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Mi mapa");
 });
 
 it("conserva el borrador y muestra un conflicto del servidor", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
-import { hydrate, saveWorkspace, cachedWorkspace, type CloudMap } from "@/app/mapa/cloud";
+import { api, hydrate, saveWorkspace, cachedWorkspace, type CloudMap } from "@/app/mapa/cloud";
 import { getArea } from "@/app/mapa/area-storage";
 const map: CloudMap = { idMapa: "baee1f04-46db-4b96-8709-7140acd98a24", nombre: "Prueba", version: 1, ancho: 900, alto: 600, imagenMapa: null, figuras: [
   { idFigura: "cc7c6c7c-22d4-4c5b-9f3f-219e37c15917", tipo: "LINEA", vertices: [{ x: 1, y: 2 }, { x: 3, y: 4 }], color: null, rotacion: 0, area: null },
@@ -51,6 +51,22 @@ it("reconstruye y guarda las puertas de cada figura", async () => {
   await saveWorkspace(workspace);
   const body = JSON.parse(fetchMock.mock.calls[0][1].body);
   expect(body.figuras[0].puertas).toEqual([puerta]);
+});
+it("conserva el estado HTTP cuando el error no es JSON", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 502 })));
+  await expect(api("/api/mapas")).rejects.toMatchObject({
+    name: "ApiError",
+    status: 502,
+    message: "No se pudo completar la operación",
+  });
+});
+it("conserva el mensaje y el 401 del servidor", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "No autenticado" }), { status: 401 })));
+  await expect(api("/api/mapas")).rejects.toMatchObject({
+    name: "ApiError",
+    status: 401,
+    message: "No autenticado",
+  });
 });
 it("no reemplaza el borrador con una respuesta de conflicto", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "El mapa cambió" }), { status: 409 })));

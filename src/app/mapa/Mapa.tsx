@@ -1199,6 +1199,10 @@ export default function Mapa() {
     setLabelEditor(null);
   };
 
+  const toggleSnap = useCallback(() => {
+    setSnapEnabled((enabled) => !enabled);
+  }, []);
+
   useEffect(() => {
     const container = stageRef.current?.container();
     if (!container) return;
@@ -1362,6 +1366,10 @@ export default function Mapa() {
         event.preventDefault();
         rotateSelectedBy(event.key === "]" ? ROTATION_STEP : -ROTATION_STEP);
       }
+      if (event.key === "s" || event.key === "S") {
+        event.preventDefault();
+        toggleSnap();
+      }
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
@@ -1385,7 +1393,7 @@ export default function Mapa() {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor]);
+  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, toggleSnap, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor]);
 
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selectedShapes = shapes.filter((shape) =>
@@ -1557,11 +1565,26 @@ export default function Mapa() {
                       return (
                         <Group
                           key={`${shape.id}-${door.id}`}
-                          listening={tool === "select" && !panMode}
+                          listening={(tool === "select" || tool === "door") && !panMode}
                           onMouseDown={(event) => {
                             if (event.evt.button !== 0 || panModeRef.current) return;
                             event.cancelBubble = true;
+                            if (event.evt.altKey) {
+                              event.evt.preventDefault();
+                              removeDoor(shape.id, door.id);
+                              return;
+                            }
                             applySelection([shape.id]);
+                          }}
+                          onMouseEnter={(event) => {
+                            if (panModeRef.current || rightPanRef.current) return;
+                            const container = event.target.getStage()?.container();
+                            if (container) container.style.cursor = "pointer";
+                          }}
+                          onMouseLeave={(event) => {
+                            if (rightPanRef.current) return;
+                            const container = event.target.getStage()?.container();
+                            if (container) container.style.cursor = panModeRef.current ? "grab" : "default";
                           }}
                           onDblClick={(event) => {
                             event.cancelBubble = true;
@@ -1582,7 +1605,7 @@ export default function Mapa() {
                             points={[hinge.x, hinge.y, end.x, end.y]}
                             stroke="#f8faf9"
                             strokeWidth={6}
-                            listening={false}
+                            hitStrokeWidth={18}
                           />
                           <Path
                             data={doorArcPath(hinge, width, tip, end)}
@@ -1594,8 +1617,8 @@ export default function Mapa() {
                             points={[hinge.x, hinge.y, tip.x, tip.y]}
                             stroke="#315C48"
                             strokeWidth={3}
+                            hitStrokeWidth={18}
                             lineCap="round"
-                            listening={false}
                           />
                           <Circle
                             x={hinge.x}
@@ -1923,7 +1946,7 @@ export default function Mapa() {
                     ? "Haz clic para fijar el inicio de la línea · Esc para cancelar"
                     : "Haz clic para fijar el final de la línea · Esc para cancelar"
                   : tool === "door"
-                    ? "Haz clic sobre una figura cerrada para añadir una puerta en su borde más cercano · Esc para salir"
+                    ? "Haz clic sobre una figura cerrada para añadir una puerta en su borde más cercano · Alt+clic sobre una puerta la elimina · Esc para salir"
                     : `Haz clic en el mapa para colocar el ${
                         tool === "square" ? "cuadrado" : "triángulo"
                       } · Esc para cancelar`}
@@ -1935,7 +1958,7 @@ export default function Mapa() {
               {selectedIds.length > 1
                 ? `${selectedIds.length} figuras seleccionadas · arrastra para mover el grupo · Alt para giro libre · Supr para borrar · Clic derecho+arrastrar para mover el mapa`
                 : selectedIds.length === 1
-                  ? "Arrastra el tirador superior para girar · Alt para giro libre · [ ] pasos de 15° · Shift/Ctrl+clic para multiselección · Doble clic en una puerta cambia su sentido · clic derecho sin arrastrar la elimina · Clic derecho+arrastrar para mover el mapa"
+                  ? "Arrastra el tirador superior para girar · Alt para giro libre · [ ] pasos de 15° · Shift/Ctrl+clic para multiselección · Doble clic en una puerta cambia su sentido · Alt+clic en una puerta la elimina · Clic derecho+arrastrar para mover el mapa"
                   : "Arrastra en el vacío para seleccionar varias figuras · Shift/Ctrl+clic para sumar · Clic derecho+arrastrar para mover el mapa · Rueda para zoom"}
             </p>
           )}
@@ -2003,7 +2026,7 @@ export default function Mapa() {
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "door")}
-            title="Añadir puertas a figuras cerradas"
+            title="Añadir puertas a figuras cerradas; Alt+clic sobre una puerta la elimina"
           >
             <FaDoorOpen />
           </button>
@@ -2028,7 +2051,7 @@ export default function Mapa() {
           </button>
 
           <button
-            onClick={() => setSnapEnabled((enabled) => !enabled)}
+            onClick={() => toggleSnap()}
             className={toolButtonClass(snapEnabled)}
             title={
               snapEnabled

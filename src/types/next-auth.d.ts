@@ -10,6 +10,8 @@ declare module "next-auth" {
     interface Session {
         // true cuando las credenciales cambiaron despues de emitir la sesion
         invalido?: boolean;
+        // true cuando no se pudo comprobar la marca por un fallo temporal
+        authError?: boolean;
         user: {
             idAdmin: string;
             rol: string;
@@ -27,5 +29,6 @@ declare module "next-auth/jwt" {
         idEmp: string;
         credV?: number;
         invalido?: boolean;
+        authError?: boolean;
     }
 }

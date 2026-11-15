@@ -10,7 +10,7 @@ import {
   normalizeMapSize,
   type MapSize,
 } from "@/lib/mapas/size";
-import { api, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "./cloud";
+import { api, ApiError, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "./cloud";
 import { pointsWithinRect } from "./geometry";
 import type { Shape } from "./types";
 
@@ -28,6 +28,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [message, setMessage] = useState("Iniciando…");
   const [customMode, setCustomMode] = useState(!findMapSizePreset(size.width, size.height));
   const [customDraft, setCustomDraft] = useState<{ width: string; height: string } | null>(null);
@@ -67,13 +68,18 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     const alive = () => mounted.current && initRun.current === currentRun;
 
     setLoadFailed(false);
+    setNeedsLogin(false);
     setLoading(true);
     setMessage("Iniciando…");
     lock(true);
     try {
-      const session = await api<{ user?: { idEmp?: string } }>("/api/auth/session");
-      const owner = session.user?.idEmp;
-      if (!owner) throw new Error("Inicia sesión para cargar o guardar mapas.");
+      const session = await api<{ user?: { idAdmin?: string; idEmp?: string }; invalido?: boolean; authError?: boolean }>("/api/auth/session");
+      if (session.authError) throw new Error("No se pudo verificar la sesión. Inténtalo de nuevo.");
+      if (!session.user?.idAdmin || !session.user?.idEmp || session.invalido) {
+        setNeedsLogin(true);
+        throw new Error("Tu sesión expiró. Inicia sesión de nuevo para cargar o guardar mapas.");
+      }
+      const owner = session.user.idEmp;
       if (!alive()) return;
 
       const cached = cachedWorkspace();
@@ -89,6 +95,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
       }
     } catch (e) {
       if (alive()) {
+        if (e instanceof ApiError && e.status === 401) setNeedsLogin(true);
         setMessage(e instanceof Error ? e.message : "No se pudo iniciar");
         setLoadFailed(true);
       }
@@ -161,8 +168,15 @@ export default function MapControls({ shapes, replace, lock, background, size, o
   const run = async (operation: () => Promise<void>) => {
     if (busy) return;
     setBusy(true); lock(true); setMessage("Procesando…");
-    try { await operation(); } catch (e) { setMessage(e instanceof Error ? e.message : "No se pudo completar"); }
-    finally { setBusy(false); lock(false); }
+    try {
+      await operation();
+      setNeedsLogin(false);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setNeedsLogin(true);
+        setMessage("Tu sesión expiró. Inicia sesión de nuevo para continuar.");
+      } else setMessage(e instanceof Error ? e.message : "No se pudo completar");
+    } finally { setBusy(false); lock(false); }
   };
   return <section aria-label="Guardar y cargar mapas" className="map-controls">
     <label>Nombre del mapa <input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} className="rounded border p-2" /></label>
@@ -204,6 +218,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
       apply(hydrate(await api<CloudMap>(`/api/mapas/${choice}`), workspace.owner)); setMessage("Mapa cargado correctamente.");
     })}>Cargar</button>
     {loadFailed && <button type="button" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</button>}
+    {needsLogin && <a href="/log-in" className="inline-flex min-h-11 items-center rounded bg-forest px-4 py-2 text-mint">Iniciar sesión</a>}
     <p role="status" className="w-full">{message}</p>
   </section>;
 }

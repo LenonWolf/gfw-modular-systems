@@ -12,16 +12,19 @@ const BLOQUEO_MS = 15 * 60 * 1000; // 15 minutos
 // una sesion solo vale si su marca coincide con la actual de la cuenta
 // al restablecer la contraseña la marca cambia y las sesiones anteriores dejan de valer
 // ante cualquier duda (marca ausente, cuenta borrada, error de base) la sesion se rechaza
-async function credencialesVigentes(idAdmin: string, credV: unknown): Promise<boolean> {
-  if (typeof credV !== "number") return false;
+// los errores de base se informan aparte para no invalidar la sesion para siempre
+type CredencialesEstado = "valid" | "invalid" | "error";
+async function credencialesVigentes(idAdmin: string, credV: unknown): Promise<CredencialesEstado> {
+  if (typeof credV !== "number") return "invalid";
   try {
     const admin = await prisma.administrador.findUnique({
       where: { idAdmin },
       select: { credencialesActualizadasEn: true },
     });
-    return admin !== null && admin.credencialesActualizadasEn.getTime() === credV;
+    if (!admin) return "invalid";
+    return admin.credencialesActualizadasEn.getTime() === credV ? "valid" : "invalid";
   } catch {
-    return false;
+    return "error";
   }
 }
 
@@ -148,9 +151,22 @@ export const authOptions: NextAuthOptions = {
         token.idEmp = user.idEmp;
         token.credV = user.credV;
         token.invalido = false;
-      } else if (token.idAdmin && !token.invalido) {
+        token.authError = false;
+      } else if (token.idAdmin) {
         // sesiones ya emitidas: se revisa que sigan vigentes
-        token.invalido = !(await credencialesVigentes(token.idAdmin, token.credV));
+        const estado = await credencialesVigentes(token.idAdmin, token.credV);
+        if (estado === "valid") {
+          token.invalido = false;
+          token.authError = false;
+        } else if (estado === "invalid") {
+          token.invalido = true;
+          token.authError = false;
+        } else {
+          // no se persiste la invalidez: el siguiente intento puede recuperarse
+          token.authError = true;
+        }
+      } else {
+        token.authError = false;
       }
       return token;
     },
@@ -161,6 +177,7 @@ export const authOptions: NextAuthOptions = {
       session.user.rol = token.rol;
       session.user.idEmp = token.idEmp;
       session.invalido = token.invalido === true;
+      session.authError = token.authError === true;
       return session;
     },
   },
