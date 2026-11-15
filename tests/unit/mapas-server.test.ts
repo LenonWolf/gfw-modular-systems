@@ -30,6 +30,7 @@ describe("backend de mapas", () => {
     const data = mocks.create.mock.calls[0][0].data;
     expect(data.idEmp).toBe("empresa-sesion");
     expect(data.figuras.create[0]).not.toHaveProperty("area");
+    expect(data.figuras.create[0].puertas).toEqual([]);
   });
   it("rechaza origen externo y campos de propiedad enviados por cliente", async () => {
     await expect(crearMapa(request(input, "https://externo.test"))).rejects.toMatchObject({ status: 403 });
@@ -49,6 +50,16 @@ describe("backend de mapas", () => {
     expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { idMapa: id } });
     expect(mocks.update).toHaveBeenCalled();
   });
+  it("valida puertas dentro de las aristas y sin solaparse", () => {
+    const cuadrado = { tipo: "CUADRADO", vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] };
+    const puerta = { id: "p1", edge: 0, offset: 10, width: 40, swing: 1 };
+    expect(mapaSchema.safeParse({ nombre: "Planta", figuras: [{ ...cuadrado, puertas: [puerta] }] }).success).toBe(true);
+    expect(mapaSchema.safeParse({ nombre: "Planta", figuras: [{ ...cuadrado, puertas: [{ ...puerta, edge: 9 }] }] }).success).toBe(false);
+    expect(mapaSchema.safeParse({ nombre: "Planta", figuras: [{ ...cuadrado, puertas: [{ ...puerta, offset: 80, width: 40 }] }] }).success).toBe(false);
+    expect(mapaSchema.safeParse({ nombre: "Planta", figuras: [{ ...cuadrado, puertas: [puerta, { ...puerta, id: "p2", offset: 30 }] }] }).success).toBe(false);
+    expect(mapaSchema.safeParse({ nombre: "Planta", figuras: [{ tipo: "LINEA", vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }], puertas: [puerta] }] }).success).toBe(false);
+  });
+
   it("valida geometría, límites e imágenes", () => {
     expect(mapaSchema.safeParse(input).success).toBe(true);
     expect(mapaSchema.safeParse({ ...input, ancho: 0 }).success).toBe(false);

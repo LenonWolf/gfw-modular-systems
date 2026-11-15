@@ -26,6 +26,17 @@ it("envía la versión y conserva IDs, orden y referencias de imágenes", async 
   expect(body.figuras[1].area.imagen).toBe("empresa/archivo.webp");
   expect(cachedWorkspace()?.version).toBe(2);
 });
+it("reconstruye y guarda las puertas de cada figura", async () => {
+  const puerta = { id: "puerta-1", edge: 0, offset: 10, width: 40, swing: -1 as const };
+  const withDoors: CloudMap = { ...map, figuras: [{ ...map.figuras[1], tipo: "CUADRADO", vertices: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }], puertas: [puerta] }] };
+  const workspace = hydrate(withDoors, "empresa");
+  expect(workspace.shapes[0].doors).toEqual([puerta]);
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...withDoors, version: 2 })));
+  vi.stubGlobal("fetch", fetchMock);
+  await saveWorkspace(workspace);
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body.figuras[0].puertas).toEqual([puerta]);
+});
 it("no reemplaza el borrador con una respuesta de conflicto", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "El mapa cambió" }), { status: 409 })));
   await expect(saveWorkspace(hydrate(map, "empresa"))).rejects.toThrow("El mapa cambió");

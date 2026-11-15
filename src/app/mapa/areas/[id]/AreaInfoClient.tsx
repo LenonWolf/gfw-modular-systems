@@ -242,7 +242,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
             </button>
             {status === "saved" && (
               <p role="status" className="text-sm font-medium">
-                Borrador guardado. Guarda el mapa para confirmar.
+                Información guardada. Guarda el mapa para confirmar.
               </p>
             )}
           </div>

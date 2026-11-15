@@ -178,6 +178,17 @@ export function updateAreaDetails(
   });
 }
 
+export function updateAreaName(id: string, name: string): AreaStorageResult {
+  const area = getArea(id);
+  if (!area) return { ok: false, error: "El área ya no está disponible." };
+
+  return upsertArea({
+    ...area,
+    name: name.trim(),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 export function updateAreaShape(
   id: string,
   shape: AreaShapeSnapshot

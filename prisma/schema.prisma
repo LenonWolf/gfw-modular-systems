@@ -111,6 +111,7 @@ model Figura {
   color     String?
   rotacion  Float      @default(0)
   vertices  Json       @db.JsonB // [{ "x": 120, "y": 80 }, ...]
+  puertas   Json       @default("[]") @db.JsonB // Puertas sobre aristas: [{ "edge": 0, "offset": 10, "width": 40, "swing": 1 }, ...]
   orden     Int        @default(0) // Orden de superposición (z-index).
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt

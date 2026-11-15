@@ -1,6 +1,20 @@
 export type ShapeKind = "line" | "square" | "triangle" | "polygon";
 
-export type Tool = "select" | "line" | "square" | "triangle" | "polygon";
+export type Tool =
+  | "select"
+  | "line"
+  | "square"
+  | "triangle"
+  | "polygon"
+  | "door";
+
+export type Door = {
+  id: string;
+  edge: number;
+  offset: number;
+  width: number;
+  swing: 1 | -1;
+};
 
 export type Shape = {
   id: number;
@@ -11,6 +25,7 @@ export type Shape = {
   rotation?: number;
   name?: string;
   areaId?: string;
+  doors?: Door[];
 };
 
 export type AreaShapeSnapshot = {
