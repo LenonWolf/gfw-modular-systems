@@ -1508,3 +1508,30 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   .map-controls > button, .map-controls > .map-size-custom button { transition: none; }
 }
+
+
+/* Scrollbar personalizada SCRE */
+.scrollbar-scre {
+  scrollbar-width: thin;
+  scrollbar-color: #688F7D #A9C2B6;
+}
+
+/* Chrome, Edge y Safari */
+.scrollbar-scre::-webkit-scrollbar {
+  width: 10px;
+}
+
+.scrollbar-scre::-webkit-scrollbar-track {
+  background: #A9C2B6;
+  border-radius: 10px;
+}
+
+.scrollbar-scre::-webkit-scrollbar-thumb {
+  background: #688F7D;
+  border: 2px solid #A9C2B6;
+  border-radius: 10px;
+}
+
+.scrollbar-scre::-webkit-scrollbar-thumb:hover {
+  background: #315C48;
+}

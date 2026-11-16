@@ -99,7 +99,10 @@ const GUIDE_EXTENT = 100000;
 const MARQUEE_MIN_SIZE = 3;
 
 const Atajos = 
-`Atajos de teclado:
+`
+
+Los atajos de teclado disponibles son:
+
 • CTRL + Z: Deshacer.
 • CTRL + SHIFT + Z: Rehacer.
 • S: Snap (Imán).
@@ -108,6 +111,12 @@ const Atajos =
 • Click derecho: Para eliminar puertas.
 • Delete: Eliminar selección.
 • Esc: Cancelar acción o cerrar paneles.
+
+
+
+
+
+
 `;
 
 
@@ -1463,8 +1472,8 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       </button>
       
 
-      {Atajosvisible && (
-        <div className="fixed right-4 top-16 z-10 w-72 rounded-xl border border-forest bg-sage/95 p-4 text-deep shadow-xl backdrop-blur-md">
+            {Atajosvisible && (
+        <div className="fixed right-4 top-16 z-10 w-72 max-h-[45vh] overflow-y-auto scrollbar-scre rounded-xl border border-forest bg-sage/95 p-4 text-deep shadow-xl backdrop-blur-md">
           <h3 className="mb-3 border-b border-forest/30 pb-2 text-base font-bold">
             Documentación
           </h3>
@@ -1477,7 +1486,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             {Atajos}
           </p>
         </div>
-      )}
+)}
 
         <div className="relative flex max-w-full flex-col overflow-auto">
     
