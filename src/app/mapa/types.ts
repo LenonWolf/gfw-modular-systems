@@ -6,7 +6,8 @@ export type Tool =
   | "square"
   | "triangle"
   | "polygon"
-  | "door";
+  | "door"
+  | "add-node";
 
 export type Door = {
   id: string;

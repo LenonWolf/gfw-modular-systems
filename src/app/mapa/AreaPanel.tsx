@@ -70,8 +70,8 @@ export default function AreaPanel({
       </header>
 
       <p className="mt-4 text-sm leading-6">
-        Edita la descripción y la imagen de cada área en su página de detalles.
-        El nombre se puede cambiar directamente desde su etiqueta en el mapa.
+        Edita el nombre, la descripci��n y la imagen de cada ǭrea en su pǭgina de detalles.
+        TambiǸn puedes renombrarla desde su etiqueta en el mapa.
       </p>
 
       {areas.length > 0 ? (

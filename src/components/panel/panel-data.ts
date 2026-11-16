@@ -5,12 +5,20 @@ export type PanelIdentity = {
   email: string;
   role: string;
 };
+export type PanelDoor = {
+  id: string;
+  edge: number;
+  offset: number;
+  width: number;
+  swing: 1 | -1;
+};
 export type PanelShape = {
   id: string;
   kind: "line" | "square" | "triangle" | "polygon";
   points: number[];
   fill: string | null;
   areaId?: string;
+  doors?: PanelDoor[];
 };
 export type PanelMap = {
   id: string;
@@ -22,7 +30,7 @@ export type PanelMap = {
   shapes?: PanelShape[];
 };
 export type PanelArea = {
-  id: string; mapId: string; name: string; description: string;
+  id: string; mapId: string; name: string; description: string; imageSrc?: string | null;
   x: number; y: number; width: number; height: number;
 };
 export type PanelModule = {

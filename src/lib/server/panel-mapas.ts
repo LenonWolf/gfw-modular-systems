@@ -1,6 +1,6 @@
 import "server-only";
 import prisma from "@/lib/prisma";
-import type { PanelArea, PanelMap, PanelShape } from "@/components/panel/panel-data";
+import type { PanelArea, PanelDoor, PanelMap, PanelShape } from "@/components/panel/panel-data";
 
 const kinds: Record<string, PanelShape["kind"]> = {
   LINEA: "line",
@@ -17,6 +17,22 @@ function pointsFrom(value: unknown) {
     return typeof point.x === "number" && Number.isFinite(point.x) && typeof point.y === "number" && Number.isFinite(point.y)
       ? [point.x, point.y]
       : [];
+  });
+}
+
+function doorsFrom(value: unknown): PanelDoor[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (typeof item !== "object" || item === null) return [];
+    const d = item as Record<string, unknown>;
+    if (
+      typeof d.id !== "string" ||
+      typeof d.edge !== "number" ||
+      typeof d.offset !== "number" ||
+      typeof d.width !== "number" ||
+      (d.swing !== 1 && d.swing !== -1)
+    ) return [];
+    return [{ id: d.id, edge: d.edge, offset: d.offset, width: d.width, swing: d.swing as 1 | -1 }];
   });
 }
 
@@ -46,7 +62,8 @@ export async function mapasDelPanel(idEmp: string): Promise<{ maps: PanelMap[]; 
           tipo: true,
           color: true,
           vertices: true,
-          area: { select: { idArea: true, nombre: true, descripcion: true } },
+          puertas: true,
+          area: { select: { idArea: true, nombre: true, descripcion: true, imagen: true } },
         },
       },
     },
@@ -59,13 +76,15 @@ export async function mapasDelPanel(idEmp: string): Promise<{ maps: PanelMap[]; 
       const kind = kinds[figure.tipo];
       const points = pointsFrom(figure.vertices);
       if (!kind || !points.length) continue;
-      shapes.push({ id: figure.idFigura, kind, points, fill: figure.color, areaId: figure.area?.idArea });
+      const doors = doorsFrom(figure.puertas);
+      shapes.push({ id: figure.idFigura, kind, points, fill: figure.color, areaId: figure.area?.idArea, ...(doors.length ? { doors } : {}) });
       if (figure.area) {
         areas.push({
           id: figure.area.idArea,
           mapId: row.idMapa,
           name: figure.area.nombre,
           description: figure.area.descripcion,
+          imageSrc: figure.area.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(figure.area.imagen)}` : null,
           ...boundingBox(points),
         });
       }

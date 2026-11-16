@@ -13,6 +13,7 @@ import {
 import { FaArrowLeft, FaImage, FaTrashCan } from "react-icons/fa6";
 import {
   AREA_DESCRIPTION_MAX_LENGTH,
+  AREA_NAME_MAX_LENGTH,
   getAreaStorageSnapshot,
   parseAreaStorageSnapshot,
   subscribeAreaStorage,
@@ -72,6 +73,7 @@ export function AreaInfoClient({ areaId }: { areaId: string }) {
 }
 
 function AreaInfoForm({ area }: { area: AreaRecord }) {
+  const [name, setName] = useState(area.name);
   const [description, setDescription] = useState(area.description);
   const [imageDataUrl, setImageDataUrl] = useState(area.imageDataUrl);
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -100,10 +102,17 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError("Escribe un nombre para el área.");
+      setStatus("idle");
+      return;
+    }
+
     setError("");
     setStatus("saving");
     const result = updateAreaDetails(area.id, {
-      name: area.name,
+      name: trimmedName,
       description: description.trim(),
       imageDataUrl,
     });
@@ -114,6 +123,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
       return;
     }
 
+    setName(trimmedName);
     setDescription(description.trim());
     setStatus("saved");
   };
@@ -202,10 +212,27 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
             Área del recinto
           </p>
           <h1 className="mt-3 break-words text-3xl font-medium tracking-tight">
-            {area.name}
+            {name.trim() || area.name}
           </h1>
 
           <label className="mt-6 block text-sm font-medium">
+            Nombre del área
+            <input
+              type="text"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                setStatus("idle");
+                setError("");
+              }}
+              required
+              maxLength={AREA_NAME_MAX_LENGTH}
+              className="mt-2 min-h-11 w-full rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep"
+              placeholder="Ej. Recepción"
+            />
+          </label>
+
+          <label className="mt-5 block text-sm font-medium">
             Descripción
             <textarea
               value={description}

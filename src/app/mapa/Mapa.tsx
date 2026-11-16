@@ -33,6 +33,7 @@ import {
   FaMagnet,
   FaPen,
   FaPlay,
+  FaPlus,
   FaSquare,
   FaTrash,
   FaSheetPlastic,
@@ -49,12 +50,15 @@ import {
   getGridLines,
   getMaxRadius,
   getRotationHandlePosition,
+  getScaleHandlePoint,
   pointsWithinRect,
   rectIntersectsBounds,
   rotatePoints,
+  scalePointsFromAnchor,
   type Guide,
   type Point,
   type Rect as GeometryRect,
+  type ScaleHandle,
 } from "./geometry";
 import {
   clearSnapSession,
@@ -69,6 +73,7 @@ import {
   deleteArea,
   getArea,
   shapeSnapshot,
+  subscribeAreaStorage,
   updateAreaName,
   updateAreaShape,
   upsertArea,
@@ -98,25 +103,19 @@ import { cachedWorkspace, cacheWorkspace } from "./cloud";
 const GUIDE_EXTENT = 100000;
 const MARQUEE_MIN_SIZE = 3;
 
-const Atajos = 
-`
-
+const Atajos = `
 Los atajos de teclado disponibles son:
 
-• CTRL + Z: Deshacer.
-• CTRL + SHIFT + Z: Rehacer.
-• S: Snap (Imán).
-• Click izquierdo: Seleccionar o dibujar.
-• Click derecho + arrastrar: Mover el mapa.
-• Click derecho: Para eliminar puertas.
-• Delete: Eliminar selección.
-• Esc: Cancelar acción o cerrar paneles.
-
-
-
-
-
-
+• CTRL + Z / CTRL + SHIFT + Z: Deshacer / rehacer.
+• CTRL + C / CTRL + X / CTRL + V: Copiar / cortar / pegar selección.
+• S: Snap (imán y rejilla).
+• Shift + arrastrar control: Escala uniforme. Alt + arrastrar control: Escala simétrica.
+• Shift + Alt + arrastrar control: Uniforme y simétrica.
+• Shift + [+ / -]: Aumentar o disminuir tamaño de la selección.
+• H (mantener): Pan temporal. Click derecho + arrastrar: Mover el mapa.
+• [ / ]: Rotar ±15°.
+• Herramienta «Añadir nodo»: clic en una arista para insertar un vértice.
+• Delete / D: Eliminar selección. Esc: Cancelar acción.
 `;
 
 
@@ -264,6 +263,23 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   useEffect(() => {
     shapesRef.current = shapes;
   }, [shapes]);
+
+  useEffect(() => {
+    return subscribeAreaStorage(() => {
+      setShapes((prev) => {
+        let changed = false;
+        const next = prev.map((shape) => {
+          if (!shape.areaId) return shape;
+          const area = getArea(shape.areaId);
+          if (!area || area.name === shape.name) return shape;
+          changed = true;
+          return { ...shape, name: area.name };
+        });
+        if (changed) shapesRef.current = next;
+        return changed ? next : prev;
+      });
+    });
+  }, []);
 
   const applySelection = useCallback((ids: number[]) => {
     const next = Array.from(new Set(ids));
@@ -510,6 +526,24 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   }, [applySelection, recordUndo, shapes]);
 
   const snapSessionRef = useRef(createSnapSession());
+
+  const clipboardRef = useRef<{ shapes: Shape[] } | null>(null);
+  const pasteOffsetRef = useRef(0);
+  const nextPastePosRef = useRef<Point | null>(null);
+  const nodePreviewRef = useRef<{ shapeId: number; edge: number; point: Point } | null>(null);
+  const [nodePreview, setNodePreview] = useState<Point | null>(null);
+  const scaleDragRef = useRef<{
+    handle: ScaleHandle;
+    ids: number[];
+    points: Record<number, number[]>;
+    bounds: { minX: number; minY: number; maxX: number; maxY: number };
+    center: Point;
+    start: Point;
+    startDist: number;
+    startDir: Point;
+    snapshot: ReturnType<typeof createHistorySnapshot>;
+    moved: boolean;
+  } | null>(null);
 
   const shapeDragOriginRef = useRef<{
     ids: number[];
@@ -852,6 +886,237 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     [mapRect, recordUndo, shapes]
   );
 
+
+  const copySelection = useCallback((cut = false) => {
+    const ids = new Set(selectedIdsRef.current);
+    const selected = shapesRef.current.filter((s) => ids.has(s.id));
+    if (selected.length === 0) return;
+    clipboardRef.current = {
+      shapes: selected.map((s) => ({
+        ...s,
+        serverId: undefined,
+        areaId: undefined,
+        points: [...s.points],
+        doors: s.doors?.map((d) => ({ ...d })),
+      })),
+    };
+    pasteOffsetRef.current = 0;
+    if (cut) {
+      const areas = selected
+        .map((s) => (s.areaId ? getArea(s.areaId) : null))
+        .filter((a): a is AreaRecord => Boolean(a));
+      for (const s of selected) if (s.areaId) deleteArea(s.areaId);
+      recordUndo(areas);
+      const next = shapesRef.current.filter((s) => !ids.has(s.id));
+      shapesRef.current = next;
+      setShapes(next);
+      applySelection([]);
+    }
+  }, [applySelection, recordUndo]);
+
+  const pasteClipboard = useCallback((at?: Point | null) => {
+    const clip = clipboardRef.current;
+    if (!clip || clip.shapes.length === 0) return;
+    pasteOffsetRef.current += 24;
+    const off = pasteOffsetRef.current;
+    const baseX = clip.shapes[0].points[0] ?? 0;
+    const baseY = clip.shapes[0].points[1] ?? 0;
+    let created = clip.shapes.map((src) => {
+      const id = nextId.current++;
+      const dx = at ? at.x - baseX + off : off;
+      const dy = at ? at.y - baseY + off : off;
+      return {
+        ...src,
+        id,
+        points: src.points.map((v, i) => v + (i % 2 === 0 ? dx : dy)),
+        doors: src.doors?.map((d) => ({ ...d })),
+      } as Shape;
+    });
+    const combined = created.flatMap((s) => s.points);
+    const bounds = getBounds(combined);
+    let sx = 0, sy = 0;
+    if (bounds.minX < mapRect.x) sx = mapRect.x - bounds.minX;
+    if (bounds.minY < mapRect.y) sy = mapRect.y - bounds.minY;
+    if (bounds.maxX + sx > mapRect.x + mapRect.width) sx = mapRect.x + mapRect.width - bounds.maxX;
+    if (bounds.maxY + sy > mapRect.y + mapRect.height) sy = mapRect.y + mapRect.height - bounds.maxY;
+    created = created.map((s) => {
+      const pts = s.points.map((v, i) => v + (i % 2 === 0 ? sx : sy));
+      return { ...s, points: pts, doors: s.doors ? normalizeDoors(s.doors, pts, s.kind) : undefined };
+    });
+    recordUndo();
+    const next = [...shapesRef.current, ...created];
+    shapesRef.current = next;
+    setShapes(next);
+    applySelection(created.map((s) => s.id));
+  }, [applySelection, mapRect, recordUndo]);
+
+  const scaleSelectionBy = useCallback((factor: number) => {
+    const ids = selectedIdsRef.current;
+    const selected = shapesRef.current.filter((s) => ids.includes(s.id));
+    if (selected.length === 0) return;
+    const center = getCentroid(selected.flatMap((s) => s.points));
+    const scaled: Record<number, number[]> = {};
+    for (const s of selected) scaled[s.id] = scalePointsFromAnchor(s.points, center, factor, factor);
+    const all = Object.values(scaled).flat();
+    if (!pointsWithinRect(all, mapRect)) return;
+    recordUndo();
+    const next = shapesRef.current.map((s) => {
+      const pts = scaled[s.id];
+      if (!pts) return s;
+      return { ...s, points: pts, doors: s.doors ? normalizeDoors(s.doors, pts, s.kind) : s.doors };
+    });
+    shapesRef.current = next;
+    setShapes(next);
+  }, [mapRect, recordUndo]);
+
+  const projectToSegment = (p: Point, a: Point, b: Point) => {
+    const abx = b.x - a.x, aby = b.y - a.y;
+    const ab2 = abx * abx + aby * aby;
+    if (ab2 < 1e-6) return { point: a, dist: Math.hypot(p.x - a.x, p.y - a.y) };
+    let t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / ab2;
+    t = Math.max(0.05, Math.min(0.95, t));
+    const point = { x: a.x + abx * t, y: a.y + aby * t };
+    return { point, dist: Math.hypot(p.x - point.x, p.y - point.y) };
+  };
+
+  const findNodeInsertion = (point: Point) => {
+    const threshold = 12 / (stageRef.current?.scaleX() ?? 1);
+    let best: { shapeId: number; edge: number; point: Point; dist: number } | null = null;
+    for (const shape of shapesRef.current) {
+      const pts = shape.points;
+      const count = Math.floor(pts.length / 2);
+      const segs = shape.kind !== "line" ? count : Math.max(0, count - 1);
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % count;
+        const a = { x: pts[i * 2], y: pts[i * 2 + 1] };
+        const b = { x: pts[j * 2], y: pts[j * 2 + 1] };
+        const proj = projectToSegment(point, a, b);
+        if (proj.dist <= threshold && (!best || proj.dist < best.dist)) {
+          best = { shapeId: shape.id, edge: i, point: proj.point, dist: proj.dist };
+        }
+      }
+    }
+    return best;
+  };
+
+  const insertNodeAt = (shapeId: number, edge: number, point: Point) => {
+    const shape = shapesRef.current.find((s) => s.id === shapeId);
+    if (!shape) return;
+    recordUndo();
+    const next = shapesRef.current.map((s) => {
+      if (s.id !== shapeId) return s;
+      const idx = (edge + 1) * 2;
+      const points = [...s.points.slice(0, idx), point.x, point.y, ...s.points.slice(idx)];
+      let doors = s.doors ? s.doors.map((d) => ({ ...d })) : undefined;
+      if (doors && s.kind !== "line") {
+        doors = doors.map((d) => (d.edge > edge ? { ...d, edge: d.edge + 1 } : d));
+        doors = normalizeDoors(doors, points, s.kind);
+      }
+      return { ...s, points, doors };
+    });
+    shapesRef.current = next;
+    setShapes(next);
+    applySelection([shapeId]);
+  };
+
+  const handleScaleDragStart = (handle: ScaleHandle) => {
+    const ids = selectedIdsRef.current;
+    const selected = shapesRef.current.filter((s) => ids.includes(s.id));
+    const stage = stageRef.current;
+    if (!stage || selected.length === 0) return;
+    const pointer = stage.getRelativePointerPosition();
+    if (!pointer) return;
+    const bounds = getCombinedBounds(selected.map((s) => s.points));
+    const center = getCentroid(selected.flatMap((s) => s.points));
+    const points: Record<number, number[]> = {};
+    for (const s of selected) points[s.id] = [...s.points];
+    const startDist = Math.max(1, Math.hypot(pointer.x - center.x, pointer.y - center.y));
+    const startDir = { x: (pointer.x - center.x) / startDist || 1, y: (pointer.y - center.y) / startDist || 0 };
+    scaleDragRef.current = { handle, ids, points, bounds, center, start: pointer, startDist, startDir, snapshot: captureSnapshot(), moved: false };
+  };
+
+  const handleScaleDragMove = (handle: ScaleHandle, e: Konva.KonvaEventObject<DragEvent>) => {
+    const origin = scaleDragRef.current;
+    const stage = stageRef.current;
+    if (!origin || origin.handle !== handle || !stage) return;
+    const pointer = stage.getRelativePointerPosition();
+    if (!pointer) return;
+    const evt = e.evt as MouseEvent;
+    const symmetric = evt.altKey;
+    const uniform = evt.shiftKey;
+    const minS = 12;
+    const bw = Math.max(minS, origin.bounds.maxX - origin.bounds.minX);
+    const bh = Math.max(minS, origin.bounds.maxY - origin.bounds.minY);
+    let anchor = { x: origin.center.x, y: origin.center.y };
+    let sx = 1;
+    let sy = 1;
+
+    if (symmetric) {
+      anchor = origin.center;
+      const dx0 = origin.start.x - origin.center.x;
+      const dy0 = origin.start.y - origin.center.y;
+      const dx1 = pointer.x - origin.center.x;
+      const dy1 = pointer.y - origin.center.y;
+      const affectsX = handle.includes("e") || handle.includes("w");
+      const affectsY = handle.includes("n") || handle.includes("s");
+      const rx = Math.max(0.1, Math.abs(dx1) / Math.max(minS / 2, Math.abs(dx0) || bw / 2));
+      const ry = Math.max(0.1, Math.abs(dy1) / Math.max(minS / 2, Math.abs(dy0) || bh / 2));
+      if (affectsX && affectsY) {
+        sx = rx; sy = ry;
+      } else if (affectsX) {
+        sx = rx; sy = affectsY ? ry : 1;
+      } else if (affectsY) {
+        sy = ry; sx = affectsX ? rx : 1;
+      } else {
+        const dist = Math.hypot(dx1, dy1);
+        const f = Math.max(0.1, dist / origin.startDist);
+        sx = f; sy = f;
+      }
+      if (uniform) {
+        const f = (affectsX && affectsY) ? Math.max(sx, sy) : affectsX ? sx : affectsY ? sy : Math.max(sx, sy);
+        sx = f; sy = f;
+      }
+      if (!affectsY && !uniform && !(affectsX && affectsY)) sy = 1;
+      if (!affectsX && !uniform && !(affectsX && affectsY)) sx = 1;
+    } else {
+      const ax = handle.includes("w") ? origin.bounds.maxX : handle.includes("e") ? origin.bounds.minX : origin.center.x;
+      const ay = handle.includes("n") ? origin.bounds.maxY : handle.includes("s") ? origin.bounds.minY : origin.center.y;
+      anchor = { x: ax, y: ay };
+      if (handle.includes("e")) sx = Math.max(0.1, (pointer.x - anchor.x) / bw);
+      else if (handle.includes("w")) sx = Math.max(0.1, (anchor.x - pointer.x) / bw);
+      else sx = 1;
+      if (handle.includes("s")) sy = Math.max(0.1, (pointer.y - anchor.y) / bh);
+      else if (handle.includes("n")) sy = Math.max(0.1, (anchor.y - pointer.y) / bh);
+      else sy = 1;
+      if (uniform) {
+        const f = handle.includes("e") || handle.includes("w") ? sx : handle.includes("n") || handle.includes("s") ? sy : Math.max(sx, sy);
+        sx = f; sy = f;
+      }
+      if ((handle === "n" || handle === "s") && !uniform) sx = 1;
+      if ((handle === "e" || handle === "w") && !uniform) sy = 1;
+    }
+
+    const scaled: Record<number, number[]> = {};
+    for (const id of origin.ids) {
+      scaled[id] = scalePointsFromAnchor(origin.points[id], anchor, sx, sy);
+    }
+    const all = Object.values(scaled).flat();
+    if (!pointsWithinRect(all, mapRect)) return;
+    origin.moved = true;
+    setShapes((prev) => prev.map((s) => {
+      const pts = scaled[s.id];
+      if (!pts) return s;
+      return { ...s, points: pts, doors: s.doors ? normalizeDoors(s.doors, pts, s.kind) : s.doors };
+    }));
+    e.target.position(getScaleHandlePoint(getCombinedBounds(Object.values(scaled)), handle));
+  };
+
+  const handleScaleDragEnd = () => {
+    const origin = scaleDragRef.current;
+    if (origin?.moved) pushUndoSnapshot(origin.snapshot);
+    scaleDragRef.current = null;
+  };
+
   const addDoorToShape = (shape: Shape, point: { x: number; y: number }) => {
     if (shape.kind === "line") return;
     const target = findDoorTarget(shape.points, point);
@@ -918,6 +1183,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             shape.kind !== "line" && findDoorTarget(shape.points, point) !== null
         );
       if (targetShape) addDoorToShape(targetShape, point);
+      return;
+    }
+
+    if (tool === "add-node") {
+      const ins = findNodeInsertion(point);
+      if (ins) insertNodeAt(ins.shapeId, ins.edge, ins.point);
       return;
     }
 
@@ -991,6 +1262,18 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       } else {
         setPresetPreview(null);
       }
+
+      if (point && tool === "add-node") {
+        const ins = findNodeInsertion(point);
+        nodePreviewRef.current = ins;
+        setNodePreview(ins ? ins.point : null);
+      } else {
+        nodePreviewRef.current = null;
+        setNodePreview(null);
+      }
+    } else {
+      nodePreviewRef.current = null;
+      setNodePreview(null);
     }
 
     const start = marqueeStartRef.current;
@@ -1356,6 +1639,32 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         return;
       }
 
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyC") {
+        event.preventDefault();
+        copySelection(false);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyX") {
+        event.preventDefault();
+        copySelection(true);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyV") {
+        event.preventDefault();
+        pasteClipboard(stageRef.current?.getRelativePointerPosition() ?? null);
+        return;
+      }
+      if (event.shiftKey && (event.key === "+" || event.key === "=" || event.code === "NumpadAdd")) {
+        event.preventDefault();
+        scaleSelectionBy(1.1);
+        return;
+      }
+      if (event.shiftKey && (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract")) {
+        event.preventDefault();
+        scaleSelectionBy(0.9);
+        return;
+      }
+
       if (event.key === "Escape") {
         marqueeActiveRef.current = false;
         marqueeStartRef.current = null;
@@ -1420,7 +1729,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, toggleSnap, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor]);
+  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, toggleSnap, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor, copySelection, pasteClipboard, scaleSelectionBy]);
 
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selectedShapes = shapes.filter((shape) =>
@@ -1429,10 +1738,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const selectedShape =
     selectedId === null ? null : selectedShapes[0] ?? null;
   const selectedPoints = selectedShapes.flatMap((shape) => shape.points);
-  const groupBounds =
-    selectedShapes.length > 1
-      ? getCombinedBounds(selectedShapes.map((shape) => shape.points))
-      : null;
+  const selectionBounds = selectedShapes.length > 0
+    ? getCombinedBounds(selectedShapes.map((shape) => shape.points))
+    : null;
+  const groupBounds = selectedShapes.length > 1 ? selectionBounds : null;
   const rotateCenter =
     selectedPoints.length > 0 ? getCentroid(selectedPoints) : null;
   const rotateRotation =
@@ -1708,6 +2017,66 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                 />
               )}
 
+              {tool === "select" && selectedShapes.length === 1 && selectionBounds && (
+                <Rect
+                  x={selectionBounds.minX}
+                  y={selectionBounds.minY}
+                  width={selectionBounds.maxX - selectionBounds.minX}
+                  height={selectionBounds.maxY - selectionBounds.minY}
+                  stroke="#688F7D"
+                  strokeWidth={1.5}
+                  dash={[6, 4]}
+                  strokeScaleEnabled={false}
+                  listening={false}
+                />
+              )}
+
+              {tool === "select" && selectionBounds && !panMode && ([
+                "nw","n","ne","e","se","s","sw","w"
+              ] as ScaleHandle[]).map((handle) => {
+                const p = getScaleHandlePoint(selectionBounds, handle);
+                return (
+                  <Rect
+                    key={`scale-${handle}`}
+                    x={p.x - 6}
+                    y={p.y - 6}
+                    width={12}
+                    height={12}
+                    fill="#a4f4cf"
+                    stroke="#113323"
+                    strokeWidth={2}
+                    draggable
+                    dragOnTop
+                    onMouseEnter={(e) => {
+                      const c = e.target.getStage()?.container();
+                      if (c) c.style.cursor = `${handle}-resize`;
+                    }}
+                    onMouseLeave={(e) => {
+                      if (scaleDragRef.current) return;
+                      const c = e.target.getStage()?.container();
+                      if (c) c.style.cursor = "default";
+                    }}
+                    onDragStart={(e) => {
+                      e.cancelBubble = true;
+                      handleScaleDragStart(handle);
+                    }}
+                    onDragMove={(e) => {
+                      e.cancelBubble = true;
+                      handleScaleDragMove(handle, e);
+                    }}
+                    onDragEnd={(e) => {
+                      e.cancelBubble = true;
+                      handleScaleDragEnd();
+                      const sb = selectionBounds;
+                      if (sb) {
+                        const np = getScaleHandlePoint(sb, handle);
+                        e.target.position({ x: np.x - 6, y: np.y - 6 });
+                      }
+                    }}
+                  />
+                );
+              })}
+
               {marquee && (
                 <Rect
                   x={marquee.x}
@@ -1772,6 +2141,18 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                   stroke="#113323"
                   strokeWidth={2}
                   dash={[8, 6]}
+                  listening={false}
+                />
+              )}
+
+              {tool === "add-node" && nodePreview && (
+                <Circle
+                  x={nodePreview.x}
+                  y={nodePreview.y}
+                  radius={7}
+                  fill="#a4f4cf"
+                  stroke="#113323"
+                  strokeWidth={2}
                   listening={false}
                 />
               )}
@@ -2007,7 +2388,9 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                     : "Haz clic para fijar el final de la línea · Esc para cancelar"
                   : tool === "door"
                     ? "Haz clic sobre una figura cerrada para añadir una puerta en su borde más cercano · Alt+clic sobre una puerta la elimina · Esc para salir"
-                    : `Haz clic en el mapa para colocar el ${
+                                      : tool === "add-node"
+                    ? "Haz clic sobre una arista para insertar un nodo · Esc para salir"
+: `Haz clic en el mapa para colocar el ${
                         tool === "square" ? "cuadrado" : "triángulo"
                       } · Esc para cancelar`}
             </p>
@@ -2078,6 +2461,17 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             title="Dibujar polígono por puntos"
           >
             <FaDrawPolygon />
+          </button>
+
+          <button
+            onClick={() => {
+              setTool("add-node");
+              setDraftPoints([]);
+            }}
+            className={toolButtonClass(tool === "add-node")}
+            title="Añadir nodo: clic en una arista para insertar un vértice"
+          >
+            <FaPlus />
           </button>
 
           <button

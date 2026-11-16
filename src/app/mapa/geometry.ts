@@ -355,3 +355,39 @@ export const getRotationHandlePosition = (
   const radius = getMaxRadius(points, center) + ROTATE_HANDLE_OFFSET;
   return rotatePoint({ x: center.x, y: center.y - radius }, center, rotation);
 };
+
+export type ScaleHandle =
+  | "nw" | "n" | "ne"
+  | "e" | "se" | "s"
+  | "sw" | "w";
+
+export const scalePointsFromAnchor = (
+  points: number[],
+  anchor: Point,
+  scaleX: number,
+  scaleY: number
+) => {
+  const next: number[] = [];
+  for (let i = 0; i < points.length; i += 2) {
+    next.push(
+      anchor.x + (points[i] - anchor.x) * scaleX,
+      anchor.y + (points[i + 1] - anchor.y) * scaleY
+    );
+  }
+  return next;
+};
+
+export const getScaleHandlePoint = (bounds: Bounds, handle: ScaleHandle): Point => {
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  switch (handle) {
+    case "nw": return { x: bounds.minX, y: bounds.minY };
+    case "n": return { x: cx, y: bounds.minY };
+    case "ne": return { x: bounds.maxX, y: bounds.minY };
+    case "e": return { x: bounds.maxX, y: cy };
+    case "se": return { x: bounds.maxX, y: bounds.maxY };
+    case "s": return { x: cx, y: bounds.maxY };
+    case "sw": return { x: bounds.minX, y: bounds.maxY };
+    case "w": return { x: bounds.minX, y: cy };
+  }
+};
