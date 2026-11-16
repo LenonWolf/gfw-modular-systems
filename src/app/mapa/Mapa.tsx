@@ -35,6 +35,7 @@ import {
   FaPlay,
   FaSquare,
   FaTrash,
+  FaSheetPlastic,
 } from "react-icons/fa6";
 import {
   ROTATE_HANDLE_OFFSET,
@@ -96,6 +97,21 @@ import { cachedWorkspace, cacheWorkspace } from "./cloud";
 
 const GUIDE_EXTENT = 100000;
 const MARQUEE_MIN_SIZE = 3;
+
+const Atajos = 
+`Atajos de teclado:
+• CTRL + Z: Deshacer.
+• CTRL + SHIFT + Z: Rehacer.
+• S: Snap (Imán).
+• Click izquierdo: Seleccionar o dibujar.
+• Click derecho + arrastrar: Mover el mapa.
+• Click derecho: Para eliminar puertas.
+• Delete: Eliminar selección.
+• Esc: Cancelar acción o cerrar paneles.
+`;
+
+
+
 
 const PRESET_SIZES = {
   square: { halfWidth: 50, halfHeight: 50 },
@@ -159,6 +175,8 @@ const toolButtonClass = (active: boolean) =>
   }`;
 
 export default function Mapa() {
+const [Atajosvisible, setAtajosvisible] = useState(false);
+
   const stageRef = useRef<Konva.Stage>(null);
   const gridLayerRef = useRef<Konva.Layer>(null);
   const nextId = useRef(1);
@@ -1427,10 +1445,43 @@ export default function Mapa() {
         </Link>
       </nav>
       <h1 className="text-4xl font-bold mb-4">Crear Mapa</h1>
+      
       <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} />
 
       <div inert={cloudBusy} aria-busy={cloudBusy} className="flex flex-row items-start gap-4">
+
+      {/* Documentación y atajos */}
+      <button
+        onClick={() => setAtajosvisible(!Atajosvisible)}
+        className="fixed right-4 top-4 z-20 inline-flex min-h-11 items-center rounded-lg border border-forest bg-sage px-4 py-2 text-sm font-medium text-deep shadow-md transition-colors hover:bg-mint motion-reduce:transition-none"
+      >
+        
+        {Atajosvisible ? "Cerrar documentación" : "Documentación y atajos"}
+        
+        <FaSheetPlastic/>
+
+      </button>
+      
+
+      {Atajosvisible && (
+        <div className="fixed right-4 top-16 z-10 w-72 rounded-xl border border-forest bg-sage/95 p-4 text-deep shadow-xl backdrop-blur-md">
+          <h3 className="mb-3 border-b border-forest/30 pb-2 text-base font-bold">
+            Documentación
+          </h3>
+
+          <h4 className="mb-2 text-sm font-semibold">
+            Atajos de teclado
+          </h4>
+
+          <p className="whitespace-pre-line text-sm leading-relaxed text-deep/80">
+            {Atajos}
+          </p>
+        </div>
+      )}
+
         <div className="relative flex max-w-full flex-col overflow-auto">
+    
+      
           <Stage
             ref={stageRef}
             width={mapSize.width}
