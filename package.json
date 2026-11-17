@@ -60,6 +60,9 @@
   },
   "overrides": {
     "glob": "^11.0.0",
-    "braces": "^3.0.3"
+    "braces": "^3.0.3",
+    "@ts-morph/common": {
+      "minimatch": "^11.0.1"
+    }
   }
 }
