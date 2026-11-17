@@ -81,3 +81,43 @@ it("muestra los mapas guardados en solo lectura y sus áreas reales", () => {
   expect(screen.getByText("Área guardada desde el editor.")).toBeTruthy();
   expect(screen.getByText("Esta área no tiene módulos vinculados.")).toBeTruthy();
 });
+
+it("lista todas las áreas con descripciones completas y enlaces al área exacta", () => {
+  const description = "Descripción extensa del área J. ".repeat(30);
+  render(<CompanyPanel identity={previewIdentity} resources={{ ...demoResources,
+    maps: [{ id: "mapa-real", name: "Planta", description: "Guardado", shapes: [] }],
+    areas: [
+      { id: "area-j", mapId: "mapa-real", name: "Área J", description, imageSrc: "/api/mapas/imagen?path=empresa%2Ffoto.webp", x: 0, y: 0, width: 10, height: 10 },
+      { id: "area-k", mapId: "mapa-real", name: "Área K", description: "Otra descripción completa", x: 0, y: 0, width: 10, height: 10 },
+      { id: "otra", mapId: "otro-mapa", name: "Oculta", description: "No debe aparecer", x: 0, y: 0, width: 10, height: 10 },
+    ],
+  }} sessionAction={<span>Salir</span>} companyLogo={<span>Logo</span>} initialMapId="mapa-real" initialAreaId="area-j" />);
+  const list = screen.getByRole("region", { name: "Áreas del mapa" });
+  expect(within(list).getByText(description.trim())).toBeTruthy();
+  expect(within(list).getByText("Otra descripción completa").closest("[hidden]")).toBeTruthy();
+  expect(within(list).queryByText("No debe aparecer")).toBeNull();
+  expect(within(list).getByRole("link", { name: "Editar información de Área J" }).getAttribute("href")).toBe("/mapa/areas/area-j?mapa=mapa-real");
+  fireEvent.error(within(list).getByRole("img", { name: "Imagen de Área J" }));
+  expect(within(list).getByText("No se pudo cargar la imagen del área.")).toBeTruthy();
+});
+
+it("la demostración muestra todas las áreas pero no ofrece edición de datos de ejemplo", () => {
+  panel(demoResources);
+  fireEvent.click(screen.getAllByRole("button", { name: /Mapas y áreas/ })[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar información de Administración" }));
+  expect(screen.getByText("Área de coordinación y gestión interna del recinto.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Editar información/ })).toBeNull();
+});
+
+it("despliega solo un área y permite ocultar su información", () => {
+  panel(demoResources);
+  fireEvent.click(screen.getAllByRole("button", { name: /Mapas y áreas/ })[0]);
+  const reception = screen.getByRole("button", { name: "Mostrar información de Recepción" });
+  expect(reception.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(reception);
+  expect(screen.getByRole("button", { name: "Ocultar información de Recepción" }).getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar información de Administración" }));
+  expect(screen.getByRole("button", { name: "Mostrar información de Recepción" }).getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar información de Administración" }));
+  expect(screen.getByRole("button", { name: "Mostrar información de Administración" }).getAttribute("aria-expanded")).toBe("false");
+});
