@@ -75,9 +75,6 @@ export async function mapasDelPanel(idEmp: string): Promise<{ maps: PanelMap[]; 
     for (const figure of row.figuras) {
       const kind = kinds[figure.tipo];
       const points = pointsFrom(figure.vertices);
-      if (!kind || !points.length) continue;
-      const doors = doorsFrom(figure.puertas);
-      shapes.push({ id: figure.idFigura, kind, points, fill: figure.color, areaId: figure.area?.idArea, ...(doors.length ? { doors } : {}) });
       if (figure.area) {
         areas.push({
           id: figure.area.idArea,
@@ -88,6 +85,10 @@ export async function mapasDelPanel(idEmp: string): Promise<{ maps: PanelMap[]; 
           ...boundingBox(points),
         });
       }
+      // Un dibujo inválido no debe ocultar la información de su área.
+      if (!kind || !points.length) continue;
+      const doors = doorsFrom(figure.puertas);
+      shapes.push({ id: figure.idFigura, kind, points, fill: figure.color, areaId: figure.area?.idArea, ...(doors.length ? { doors } : {}) });
     }
     maps.push({
       id: row.idMapa,

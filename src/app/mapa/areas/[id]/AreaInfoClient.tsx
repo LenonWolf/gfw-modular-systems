@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   useMemo,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,10 +22,42 @@ import {
 } from "../../area-storage";
 import { prepareAreaImage } from "../../area-image";
 import type { AreaRecord } from "../../types";
+import { api, imagePath } from "../../cloud";
+import type { SavedArea } from "@/lib/contracts/areas";
 
 type SaveStatus = "idle" | "saving" | "saved";
 
-export function AreaInfoClient({ areaId }: { areaId: string }) {
+export function AreaInfoClient({ areaId, mapId }: { areaId: string; mapId?: string }) {
+  return mapId ? <SavedAreaInfoClient key={`${mapId}/${areaId}`} areaId={areaId} mapId={mapId} /> : <LocalAreaInfoClient areaId={areaId} />;
+}
+
+function SavedAreaInfoClient({ areaId, mapId }: { areaId: string; mapId: string }) {
+  const [record, setRecord] = useState<SavedArea | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const endpoint = `/api/mapas/${encodeURIComponent(mapId)}/areas/${encodeURIComponent(areaId)}`;
+  const backHref = `/panel?mapa=${encodeURIComponent(mapId)}&area=${encodeURIComponent(areaId)}`;
+  useEffect(() => {
+    let active = true;
+    void api<SavedArea>(endpoint).then((data) => { if (active) { setRecord(data); setError(""); } }).catch((cause) => {
+      if (active) setError(cause instanceof Error ? cause.message : "No se pudo cargar el área.");
+    });
+    return () => { active = false; };
+  }, [endpoint, attempt]);
+  if (!record) return <div className="mx-auto max-w-5xl px-5 py-10 text-deep">
+    <Link href={backHref} className="inline-flex min-h-11 items-center rounded-lg border border-forest px-4 py-2 text-sm hover:bg-mint motion-reduce:transition-none">Volver al panel</Link>
+    {error ? <div className="mt-6"><p role="alert">{error}</p><button type="button" onClick={() => { setError(""); setAttempt((n) => n + 1); }} className="mt-4 min-h-11 rounded-lg bg-forest px-4 py-2 text-mint hover:bg-deep motion-reduce:transition-none">Reintentar</button></div> : <p role="status" className="mt-6">Cargando información del área…</p>}
+  </div>;
+  return <AreaInfoForm area={{ id: record.idArea, name: record.nombre, description: record.descripcion, imageDataUrl: record.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(record.imagen)}` : null }}
+    backHref={backHref} onSave={async (details) => {
+      const imagen = await imagePath(details.imageDataUrl);
+      const updated = await api<SavedArea>(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: details.name, descripcion: details.description, imagen, version: record.version }) });
+      setRecord(updated);
+      return updated.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(updated.imagen)}` : null;
+    }} onReload={() => { setRecord(null); setError(""); setAttempt((n) => n + 1); }} />;
+}
+
+function LocalAreaInfoClient({ areaId }: { areaId: string }) {
   const snapshot = useSyncExternalStore(
     subscribeAreaStorage,
     getAreaStorageSnapshot,
@@ -72,13 +105,15 @@ export function AreaInfoClient({ areaId }: { areaId: string }) {
   return <AreaInfoForm key={area.id} area={area} />;
 }
 
-function AreaInfoForm({ area }: { area: AreaRecord }) {
+type AreaDetails = Pick<AreaRecord, "id" | "name" | "description" | "imageDataUrl">;
+function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: AreaDetails; backHref?: string; onSave?: (details: Omit<AreaDetails, "id">) => Promise<string | null>; onReload?: () => void }) {
   const [name, setName] = useState(area.name);
   const [description, setDescription] = useState(area.description);
   const [imageDataUrl, setImageDataUrl] = useState(area.imageDataUrl);
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [error, setError] = useState("");
   const [imageError, setImageError] = useState("");
+  const [preparingImage, setPreparingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleImageChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -87,6 +122,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
     if (!file) return;
 
     setImageError("");
+    setPreparingImage(true);
     setStatus("idle");
     try {
       setImageDataUrl(await prepareAreaImage(file));
@@ -96,11 +132,14 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
           ? cause.message
           : "No se pudo procesar la imagen."
       );
+    } finally {
+      setPreparingImage(false);
     }
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (status === "saving" || preparingImage) return;
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -111,6 +150,15 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
 
     setError("");
     setStatus("saving");
+    if (onSave) {
+      try {
+        const savedImage = await onSave({ name: trimmedName, description: description.trim(), imageDataUrl });
+        setImageDataUrl(savedImage); setName(trimmedName); setDescription(description.trim()); setStatus("saved");
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "No se pudo guardar el área."); setStatus("idle");
+      }
+      return;
+    }
     const result = updateAreaDetails(area.id, {
       name: trimmedName,
       description: description.trim(),
@@ -131,11 +179,11 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
   return (
     <div className="mx-auto max-w-5xl px-5 py-7 sm:px-8 sm:py-10">
       <Link
-        href="/mapa"
+        href={backHref}
         className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-forest bg-sage px-4 py-2 text-sm font-medium transition-colors hover:bg-mint motion-reduce:transition-none"
       >
         <FaArrowLeft aria-hidden="true" />
-        Volver al mapa
+        {onSave ? "Volver al panel" : "Volver al mapa"}
       </Link>
 
       <div className="mt-7 grid items-start gap-7 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
@@ -164,6 +212,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="button"
+              disabled={status === "saving" || preparingImage}
               onClick={() => fileInputRef.current?.click()}
               className="min-h-11 rounded-lg border border-forest bg-sage px-4 py-2 text-sm font-medium transition-colors hover:bg-mint motion-reduce:transition-none"
             >
@@ -172,6 +221,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
             {imageDataUrl && (
               <button
                 type="button"
+                disabled={status === "saving" || preparingImage}
                 onClick={() => {
                   setImageDataUrl(null);
                   setStatus("idle");
@@ -187,6 +237,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
               type="file"
               accept="image/png,image/jpeg,image/webp"
               onChange={handleImageChange}
+              disabled={status === "saving" || preparingImage}
               className="sr-only"
               aria-label="Seleccionar imagen del recinto"
             />
@@ -220,6 +271,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
             <input
               type="text"
               value={name}
+              disabled={status === "saving" || preparingImage}
               onChange={(event) => {
                 setName(event.target.value);
                 setStatus("idle");
@@ -236,6 +288,7 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
             Descripción
             <textarea
               value={description}
+              disabled={status === "saving"}
               onChange={(event) => {
                 setDescription(event.target.value);
                 setStatus("idle");
@@ -256,20 +309,21 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
               className="mt-4 rounded-lg border border-deep bg-mint px-3 py-2 text-sm leading-6"
             >
               {error}
+              {onReload && <button type="button" onClick={() => { if (window.confirm("Se descartarán los cambios sin guardar. ¿Recargar el área?")) onReload(); }} className="mt-3 block min-h-11 rounded-lg border border-forest px-4 py-2 hover:bg-mint motion-reduce:transition-none">Recargar área</button>}
             </p>
           )}
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={status === "saving"}
+              disabled={status === "saving" || preparingImage}
               className="min-h-11 rounded-lg bg-forest px-5 py-2 font-medium text-mint transition-colors hover:bg-deep disabled:opacity-60 motion-reduce:transition-none"
             >
               Guardar
             </button>
             {status === "saved" && (
               <p role="status" className="text-sm font-medium">
-                Información guardada. Guarda el mapa para confirmar.
+                {onSave ? "Información guardada." : "Información guardada. Guarda el mapa para confirmar."}
               </p>
             )}
           </div>
