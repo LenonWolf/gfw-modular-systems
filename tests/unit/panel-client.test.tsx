@@ -16,7 +16,34 @@ it("handles entirely empty resources without inventing indicators or events", ()
   panel({ maps: [], areas: [], modules: [], events: [] });
   expect(screen.getAllByText("00")).toHaveLength(3);
   expect(screen.getByText("No hay mapas de ejemplo disponibles.")).toBeTruthy();
-  expect(screen.getByText("No hay actividad de ejemplo para esta consulta.")).toBeTruthy();
+  expect(screen.getByText("No hay actividad para esta consulta.")).toBeTruthy();
+});
+
+const realIdentity = { company: "Empresa real", location: "Mérida, Yucatán", name: "Cuenta real", email: "real@example.com", role: "Administrador de empresa" };
+function realPanel(resources: PanelResources) {
+  return render(<CompanyPanel identity={realIdentity} resources={resources} sessionAction={<button type="button">Cerrar sesión</button>} companyLogo={<span>ER</span>} />);
+}
+
+it("el panel real no muestra textos ni datos de ejemplo", () => {
+  realPanel({ maps: [], areas: [], modules: null, events: null });
+  const sections = ["Resumen", "Mapas y áreas", "Módulos informativos", "Bitácora", "Empresa y cuenta"];
+  for (const name of sections) {
+    fireEvent.click(screen.getAllByRole("button", { name: new RegExp(name) })[0]);
+    expect(document.body.textContent).not.toMatch(/ejemplo|demostración|prototipo/i);
+  }
+});
+
+it("el panel real indica que módulos y bitácora aún no están disponibles", () => {
+  realPanel({ maps: [], areas: [], modules: null, events: null });
+  expect(screen.getByRole("button", { name: "Explorar módulos: aún no disponible" })).toBeTruthy();
+  expect(screen.getByText(/Todavía no hay mapas guardados\./)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Crear tu primer mapa" }).getAttribute("href")).toBe("/mapa");
+  fireEvent.click(screen.getAllByRole("button", { name: /Módulos informativos/ })[0]);
+  expect(screen.getByRole("heading", { name: "Módulos informativos aún no disponibles" })).toBeTruthy();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.getByRole("link", { name: "Abrir editor de mapas" }).getAttribute("href")).toBe("/mapa");
+  fireEvent.click(screen.getAllByRole("button", { name: /Bitácora/ })[0]);
+  expect(screen.getByRole("heading", { name: "Bitácora aún no disponible" })).toBeTruthy();
 });
 it("renders HTML-like module content as inert text", () => {
   const hostile = '<img src=x onerror="alert(1)"><script>alert(2)</script>';

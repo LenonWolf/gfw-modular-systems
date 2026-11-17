@@ -41,7 +41,9 @@ export type PanelEvent = {
   entity: string; timestamp: string;
 };
 export type PanelResources = {
-  maps: PanelMap[]; areas: PanelArea[]; modules: PanelModule[]; events: PanelEvent[];
+  maps: PanelMap[]; areas: PanelArea[];
+  // null: la sección todavía no tiene fuente de datos real; [] significa que no hay registros
+  modules: PanelModule[] | null; events: PanelEvent[] | null;
 };
 
 export const previewIdentity: PanelIdentity = {
@@ -49,7 +51,7 @@ export const previewIdentity: PanelIdentity = {
   name: "Alex Demo", email: "admin@example.com", role: "Administrador de empresa",
 };
 
-export const demoResources: PanelResources = {
+export const demoResources: PanelResources & { modules: PanelModule[]; events: PanelEvent[] } = {
   maps: [
     { id: "demo-central", name: "Sede central", description: "Recinto administrativo · Planta baja" },
     { id: "demo-services", name: "Centro de servicios", description: "Recinto de atención · Planta única" },
@@ -76,8 +78,8 @@ export const demoResources: PanelResources = {
   ],
 };
 
-export function resourceCounts(resources: PanelResources) {
-  return [resources.maps.length, resources.areas.length, resources.modules.length];
+export function resourceCounts(resources: PanelResources): [number, number, number | null] {
+  return [resources.maps.length, resources.areas.length, resources.modules?.length ?? null];
 }
 export function filterModules(modules: PanelModule[], query: string, status: string) {
   return modules.filter((item) => item.title.toLocaleLowerCase("es-MX").includes(query.trim().toLocaleLowerCase("es-MX")) && (status === "Todos" || item.status === status));

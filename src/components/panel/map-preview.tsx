@@ -77,7 +77,7 @@ function realMap(map: PanelMap, areas: PanelArea[], selected: string | undefined
           const v = doorVisual(shape.points, door);
           if (!v) return null;
           return <g key={door.id} aria-hidden="true">
-            <line x1={v.hinge.x} y1={v.hinge.y} x2={v.end.x} y2={v.end.y} stroke="#f8faf9" strokeWidth={Math.max(3, v.width * 0.12)} />
+            <line x1={v.hinge.x} y1={v.hinge.y} x2={v.end.x} y2={v.end.y} stroke="var(--mint)" strokeWidth={Math.max(3, v.width * 0.12)} />
             <path d={arcPath(v.hinge, v.width, v.tip, v.end)} fill="none" stroke="#315C48" strokeWidth={1.5} />
             <line x1={v.hinge.x} y1={v.hinge.y} x2={v.tip.x} y2={v.tip.y} stroke="#315C48" strokeWidth={2} strokeLinecap="round" />
             <circle cx={v.hinge.x} cy={v.hinge.y} r={2} fill="#315C48" />

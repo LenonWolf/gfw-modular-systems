@@ -11,6 +11,8 @@ import {
   type FormEvent,
 } from "react";
 import { FaArrowLeft, FaImage, FaTrashCan } from "react-icons/fa6";
+import { StatusMessage } from "@/components/ui/status-message";
+import { failure, success } from "@/lib/client/user-messages";
 import {
   AREA_DESCRIPTION_MAX_LENGTH,
   AREA_NAME_MAX_LENGTH,
@@ -77,7 +79,9 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
   const [description, setDescription] = useState(area.description);
   const [imageDataUrl, setImageDataUrl] = useState(area.imageDataUrl);
   const [status, setStatus] = useState<SaveStatus>("idle");
+  const [nameError, setNameError] = useState("");
   const [error, setError] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [imageError, setImageError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -104,11 +108,14 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError("Escribe un nombre para el área.");
+      setNameError("Escribe un nombre para el área. Por ejemplo, el nombre con el que la identifican tus visitantes.");
+      setError("");
       setStatus("idle");
+      nameInputRef.current?.focus();
       return;
     }
 
+    setNameError("");
     setError("");
     setStatus("saving");
     const result = updateAreaDetails(area.id, {
@@ -194,14 +201,10 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
           <p className="mt-2 text-xs leading-6">
             PNG, JPEG o WebP. Hasta 2 MiB. La imagen se ajusta automáticamente.
           </p>
-          {imageError && (
-            <p
-              role="alert"
-              className="mt-3 rounded-lg border border-deep bg-mint px-3 py-2 text-sm leading-6"
-            >
-              {imageError}
-            </p>
-          )}
+          <StatusMessage
+            message={imageError ? failure(imageError) : null}
+            className="mt-3"
+          />
         </section>
 
         <form
@@ -218,19 +221,29 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
           <label className="mt-6 block text-sm font-medium">
             Nombre del área
             <input
+              ref={nameInputRef}
               type="text"
               value={name}
               onChange={(event) => {
                 setName(event.target.value);
                 setStatus("idle");
+                setNameError("");
                 setError("");
               }}
               required
               maxLength={AREA_NAME_MAX_LENGTH}
-              className="mt-2 min-h-11 w-full rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep"
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={nameError ? "area-info-name-error" : undefined}
+              className={`mt-2 min-h-11 w-full rounded-lg border bg-sage px-3 py-2 text-sm text-deep ${nameError ? "border-2 border-error-border" : "border-forest"}`}
               placeholder="Ej. Recepción"
             />
           </label>
+          {nameError && (
+            <p id="area-info-name-error" className="field-error" role="alert">
+              <span aria-hidden="true">!</span>
+              {nameError}
+            </p>
+          )}
 
           <label className="mt-5 block text-sm font-medium">
             Descripción
@@ -250,14 +263,10 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
             {description.length}/{AREA_DESCRIPTION_MAX_LENGTH}
           </p>
 
-          {error && (
-            <p
-              role="alert"
-              className="mt-4 rounded-lg border border-deep bg-mint px-3 py-2 text-sm leading-6"
-            >
-              {error}
-            </p>
-          )}
+          <StatusMessage
+            message={error ? failure(error) : status === "saved" ? success("Información guardada. Guarda el mapa para confirmar.") : null}
+            className="mt-4"
+          />
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
@@ -267,11 +276,6 @@ function AreaInfoForm({ area }: { area: AreaRecord }) {
             >
               Guardar
             </button>
-            {status === "saved" && (
-              <p role="status" className="text-sm font-medium">
-                Información guardada. Guarda el mapa para confirmar.
-              </p>
-            )}
           </div>
         </form>
       </div>

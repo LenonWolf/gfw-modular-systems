@@ -81,7 +81,7 @@ export function RequestForm() {
           </button>
         </fieldset>
       </form>
-      <p className="demo-note">
+      <p className="form-note">
         <Icon name="shield" />
         <span>Por seguridad, la respuesta es la misma aunque el correo no esté registrado.</span>
       </p>

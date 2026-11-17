@@ -1,0 +1,87 @@
+[
+  {
+    "origen": "01",
+    "accion": "Credenciales válidas",
+    "destino": "02"
+  },
+  {
+    "origen": "01",
+    "accion": "Credenciales incorrectas",
+    "destino": "A"
+  },
+  {
+    "origen": "02",
+    "accion": "Ver administradores",
+    "destino": "03"
+  },
+  {
+    "origen": "02",
+    "accion": "Acceso sin permiso",
+    "destino": "D"
+  },
+  {
+    "origen": "03",
+    "accion": "Añadir administrador",
+    "destino": "04"
+  },
+  {
+    "origen": "04",
+    "accion": "Cancelar",
+    "destino": "03"
+  },
+  {
+    "origen": "04",
+    "accion": "Revisar datos válidos",
+    "destino": "05"
+  },
+  {
+    "origen": "04",
+    "accion": "Campos inválidos o correo duplicado",
+    "destino": "B"
+  },
+  {
+    "origen": "05",
+    "accion": "Volver a editar",
+    "destino": "04"
+  },
+  {
+    "origen": "05",
+    "accion": "Crear administrador",
+    "destino": "06"
+  },
+  {
+    "origen": "05",
+    "accion": "Fallo al guardar",
+    "destino": "C"
+  },
+  {
+    "origen": "06",
+    "accion": "Añadir otro",
+    "destino": "04"
+  },
+  {
+    "origen": "A",
+    "accion": "Corregir y reintentar",
+    "destino": "02"
+  },
+  {
+    "origen": "B",
+    "accion": "Corregir y revisar",
+    "destino": "05"
+  },
+  {
+    "origen": "C",
+    "accion": "Reintentar con éxito",
+    "destino": "06"
+  },
+  {
+    "origen": "C",
+    "accion": "Volver a editar",
+    "destino": "04"
+  },
+  {
+    "origen": "D",
+    "accion": "Volver al inicio",
+    "destino": "02"
+  }
+]

@@ -4,7 +4,6 @@ import { authorizedAccount } from "@/lib/server/session";
 import { AppError } from "@/lib/errors";
 import { states } from "@/lib/contracts/onboarding";
 import { CompanyPanel } from "@/components/panel/company-panel";
-import { demoResources } from "@/components/panel/panel-data";
 import { mapasDelPanel } from "@/lib/server/panel-mapas";
 import { CompanyLogo, LogoutButton } from "@/components/onboarding/session-actions";
 export const dynamic = "force-dynamic";
@@ -27,6 +26,6 @@ export default async function PanelPage() {
     name: account.nombreAdmin,
     email: account.correoAdmin,
     role: account.rolAdmin === "ADMIN_EMPRESA" ? "Administrador de empresa" : account.rolAdmin === "SUPERADMIN" ? "Superadministrador" : "Operador",
-  }} resources={{ ...demoResources, maps, areas }} sessionAction={<LogoutButton inverse />}
+  }} resources={{ maps, areas, modules: null, events: null }} sessionAction={<LogoutButton inverse />}
     companyLogo={<CompanyLogo name={empresa.razonSocial} available={Boolean(empresa.logo)} />} />;
 }

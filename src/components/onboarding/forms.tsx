@@ -112,7 +112,7 @@ export function Field({
         )}
         {type === "password" && (
           <button
-            className="password-toggle absolute right-0 top-0 min-h-11 min-w-16 bg-transparent text-[10px] text-deep underline underline-offset-4"
+            className="password-toggle absolute right-0 top-0 min-h-11 min-w-16 bg-transparent text-xs text-deep underline underline-offset-4"
             type="button"
             aria-label={`${visible ? "Ocultar" : "Mostrar"} ${labels[id].toLowerCase()}`}
             aria-pressed={visible}
@@ -162,10 +162,10 @@ export function ErrorSummary({ errors }: { errors: Errors }) {
   );
 }
 
-function DemoNote() {
+function FormNote() {
   return (
     <>
-      <p className="demo-note">
+      <p className="form-note">
         <Icon name="shield" />
         <span>Tu acceso es personal. Mantén tu contraseña en privado.</span>
       </p>
@@ -315,7 +315,7 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
           />
           <Link
             href="/recuperar-contrasena"
-            className="-mt-2 mb-2 inline-flex min-h-11 items-center text-[11px] font-semibold underline underline-offset-4"
+            className="-mt-2 mb-2 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4"
           >
             ¿Olvidaste tu contraseña?
           </Link>
@@ -329,7 +329,11 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
         </fieldset>
       </form>
       {success && <Result />}
-      <DemoNote />
+      <p className="form-note" id="login-lockout-note">
+        <Icon name="alert" />
+        <span>Por seguridad, después de 5 intentos fallidos el acceso se bloquea durante 15 minutos. Si no recuerdas tu contraseña, recupérala antes de volver a intentarlo.</span>
+      </p>
+      <FormNote />
       <div className="form-bottom-note">
         <span className="line" />
         <span>UNA PLATAFORMA. NUEVAS POSIBILIDADES.</span>
@@ -746,6 +750,8 @@ export function RegistrationForm() {
                 type="button"
                 className="back-button"
                 disabled={busy}
+                // evita que el campo enfocado valide al perder el foco y desplace el botón antes del clic
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setStep(0);
                   setSubmitted(false);
@@ -771,7 +777,7 @@ export function RegistrationForm() {
         </fieldset>
       </form>
       {step === 1 && (
-        <p className="mt-3 text-[11px] leading-5">
+        <p className="mt-3 text-xs leading-5">
           Al crear tu cuenta aceptas las{" "}
           <a href="/condiciones-de-uso" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
             Condiciones de Uso<span className="sr-only"> (se abre en una pestaña nueva)</span>
@@ -784,7 +790,7 @@ export function RegistrationForm() {
         </p>
       )}
       {success && <Result registration />}
-      <DemoNote />
+      <FormNote />
     </>
   );
 }
