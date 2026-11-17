@@ -5,6 +5,8 @@ import { AppError, manejarError } from "@/lib/errors";
 import { mapaSchema, actualizarMapaSchema, mapaIdSchema } from "@/lib/validation/mapas";
 import type { z } from "zod";
 
+import { registrarBitacora } from "../audit";
+
 const include = { figuras: { orderBy: [{ orden: "asc" as const }, { idFigura: "asc" as const }], include: { area: true } } };
 function dataMapa(input: z.infer<typeof mapaSchema>) {
   const { figuras, ...mapa } = input;
@@ -19,11 +21,13 @@ export async function mapaResponse(action: () => Promise<unknown>, status = 200)
   try { return Response.json(await action(), { status, headers: { "Cache-Control": "private, no-store" } }); }
   catch (error) { const response = manejarError(error); response.headers.set("Cache-Control", "private, no-store"); return response; }
 }
-async function empresa() {
+
+async function cuenta() {
   const account = await authorizedAccount();
   if (!account) throw new AppError(401, "No autenticado");
-  return account.empresa.idEmp;
+  return { idEmp: account.empresa.idEmp, idAdmin: account.idAdmin };
 }
+
 async function body(req: Request) {
   let origin: string;
   try { origin = new URL(process.env.NEXTAUTH_URL ?? "").origin; }
@@ -45,26 +49,39 @@ async function body(req: Request) {
   catch { throw new AppError(400, "JSON inválido"); }
 }
 export async function listarMapas(req: Request) {
-  const idEmp = await empresa();
+  const { idEmp } = await cuenta();
   const raw = new URL(req.url).searchParams.get("pagina") ?? "1";
   if (!/^[1-9]\d{0,5}$/.test(raw)) throw new AppError(400, "Página inválida");
   return prisma.mapa.findMany({ where: { idEmp }, select: { idMapa: true, nombre: true, version: true, updatedAt: true, ancho: true, alto: true }, orderBy: [{ updatedAt: "desc" }, { idMapa: "asc" }], skip: (Number(raw) - 1) * 50, take: 50 });
 }
+
 export async function crearMapa(req: Request) {
-  const idEmp = await empresa();
+  const { idEmp, idAdmin } = await cuenta();
   const input = mapaSchema.parse(await body(req));
   checkImages(input, idEmp);
-  // La creación anidada es atómica, incluidas figuras y áreas.
-  return prisma.mapa.create({ data: { idEmp, ...dataMapa(input) }, include });
+  // el mapa y su registro en bitacora se guardan juntos: o se guardan los dos o ninguno
+  return prisma.$transaction(async (tx) => {
+    const mapa = await tx.mapa.create({ data: { idEmp, ...dataMapa(input) }, include });
+    await registrarBitacora({
+      idEmp,
+      idAdmin,
+      accion: "MAPA_CREADO",
+      entidad: "Mapa",
+      detalle: { idMapa: mapa.idMapa, nombre: mapa.nombre, figuras: mapa.figuras.length },
+    }, tx);
+    return mapa;
+  });
 }
+
 export async function obtenerMapa(id: string) {
-  const idEmp = await empresa(); mapaIdSchema.parse(id);
+  const { idEmp } = await cuenta(); mapaIdSchema.parse(id);
   const mapa = await prisma.mapa.findFirst({ where: { idMapa: id, idEmp }, include });
   if (!mapa) throw new AppError(404, "Mapa no encontrado");
   return mapa;
 }
+
 export async function actualizarMapa(req: Request, id: string) {
-  const idEmp = await empresa(); mapaIdSchema.parse(id);
+  const { idEmp, idAdmin } = await cuenta(); mapaIdSchema.parse(id);
   const { version, ...input } = actualizarMapaSchema.parse(await body(req));
   checkImages(input, idEmp);
   return prisma.$transaction(async (tx) => {
@@ -74,6 +91,14 @@ export async function actualizarMapa(req: Request, id: string) {
     const result = await tx.mapa.updateMany({ where: { idMapa: id, idEmp, version }, data: { ...mapa, version: { increment: 1 } } });
     if (!result.count) throw new AppError(409, "El mapa cambió; vuelve a cargarlo antes de guardar");
     await tx.figura.deleteMany({ where: { idMapa: id } });
-    return tx.mapa.update({ where: { idMapa: id }, data: { figuras }, include });
+    const actualizado = await tx.mapa.update({ where: { idMapa: id }, data: { figuras }, include });
+    await registrarBitacora({
+      idEmp,
+      idAdmin,
+      accion: "MAPA_ACTUALIZADO",
+      entidad: "Mapa",
+      detalle: { idMapa: id, nombre: actualizado.nombre, version: actualizado.version, figuras: actualizado.figuras.length },
+    }, tx);
+    return actualizado;
   });
 }

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ account: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), update: vi.fn(), transaction: vi.fn() }));
+
+const mocks = vi.hoisted(() => ({ account: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), update: vi.fn(), transaction: vi.fn(), bitacora: vi.fn() }));
+
 vi.mock("@/lib/server/session", () => ({ authorizedAccount: mocks.account }));
 vi.mock("@/lib/prisma", () => ({ default: { mapa: { findFirst: mocks.findFirst, create: mocks.create }, $transaction: mocks.transaction } }));
+vi.mock("@/lib/audit", () => ({ registrarBitacora: mocks.bitacora }));
+
 import { crearMapa, obtenerMapa, actualizarMapa, mapaResponse } from "@/lib/server/mapas";
 import { mapaSchema } from "@/lib/validation/mapas";
 const id = "baee1f04-46db-4b96-8709-7140acd98a24";
@@ -9,11 +13,15 @@ const input = { nombre: "Planta", figuras: [{ tipo: "LINEA", vertices: [{ x: 0, 
 function request(value: unknown, origin = "http://localhost:3000") {
   return new Request("http://localhost:3000/api/mapas", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(value) });
 }
+
 beforeEach(() => {
   vi.resetAllMocks(); process.env.NEXTAUTH_URL = "http://localhost:3000";
-  mocks.account.mockResolvedValue({ empresa: { idEmp: "empresa-sesion" } });
-  mocks.transaction.mockImplementation((fn) => fn({ mapa: { findFirst: mocks.findFirst, updateMany: mocks.updateMany, update: mocks.update }, figura: { deleteMany: mocks.deleteMany } }));
+  mocks.account.mockResolvedValue({ idAdmin: "admin-sesion", empresa: { idEmp: "empresa-sesion" } });
+  mocks.create.mockResolvedValue({ idMapa: id, nombre: "Planta", figuras: [] });
+  mocks.update.mockResolvedValue({ idMapa: id, nombre: "Planta", version: 3, figuras: [] });
+  mocks.transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn({ mapa: { findFirst: mocks.findFirst, create: mocks.create, updateMany: mocks.updateMany, update: mocks.update }, figura: { deleteMany: mocks.deleteMany } }));
 });
+
 describe("backend de mapas", () => {
   it("rechaza peticiones sin sesión antes de consultar mapas", async () => {
     mocks.account.mockResolvedValue(null);
@@ -37,11 +45,14 @@ describe("backend de mapas", () => {
     expect(mapaSchema.safeParse({ ...input, idEmp: "otra" }).success).toBe(false);
     expect(mocks.create).not.toHaveBeenCalled();
   });
+
   it("rechaza una versión antigua sin borrar figuras", async () => {
     mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 0 });
     await expect(actualizarMapa(request({ ...input, version: 1 }), id)).rejects.toMatchObject({ status: 409 });
     expect(mocks.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.bitacora).not.toHaveBeenCalled();
   });
+
   it("reemplaza el conjunto y aumenta la versión dentro de la transacción", async () => {
     mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 1 });
     await actualizarMapa(request({ ...input, version: 2 }), id);
@@ -50,6 +61,27 @@ describe("backend de mapas", () => {
     expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { idMapa: id } });
     expect(mocks.update).toHaveBeenCalled();
   });
+
+  // NUEVA: al crear un mapa se registra en la bitácora con quién lo hizo
+  it("registra la creación en la bitácora dentro de la transacción", async () => {
+    await crearMapa(request(input));
+    expect(mocks.transaction).toHaveBeenCalled();
+    expect(mocks.bitacora).toHaveBeenCalledWith(
+      expect.objectContaining({ idEmp: "empresa-sesion", idAdmin: "admin-sesion", accion: "MAPA_CREADO", entidad: "Mapa" }),
+      expect.anything(),
+    );
+  });
+
+  // NUEVA: al editar un mapa se registra en la bitácora
+  it("registra la actualización en la bitácora", async () => {
+    mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 1 });
+    await actualizarMapa(request({ ...input, version: 2 }), id);
+    expect(mocks.bitacora).toHaveBeenCalledWith(
+      expect.objectContaining({ idEmp: "empresa-sesion", idAdmin: "admin-sesion", accion: "MAPA_ACTUALIZADO" }),
+      expect.anything(),
+    );
+  });
+
   it("valida puertas dentro de las aristas y sin solaparse", () => {
     const cuadrado = { tipo: "CUADRADO", vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] };
     const puerta = { id: "p1", edge: 0, offset: 10, width: 40, swing: 1 };

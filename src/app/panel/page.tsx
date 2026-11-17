@@ -7,6 +7,7 @@ import { CompanyPanel } from "@/components/panel/company-panel";
 import { demoResources } from "@/components/panel/panel-data";
 import { mapasDelPanel } from "@/lib/server/panel-mapas";
 import { CompanyLogo, LogoutButton } from "@/components/onboarding/session-actions";
+import { eventosDelPanel } from "@/lib/server/panel-bitacora";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Panel de empresa" };
 export default async function PanelPage() {
@@ -20,13 +21,16 @@ export default async function PanelPage() {
   const { empresa } = account;
   const state = states.find((s) => s.id === empresa.estadoEmp);
   const municipality = state?.municipalities.find((m) => m.id === empresa.municipioEmp);
-  const { maps, areas } = await mapasDelPanel(empresa.idEmp);
+  const [{ maps, areas }, events] = await Promise.all([
+    mapasDelPanel(empresa.idEmp),
+    eventosDelPanel(empresa.idEmp),
+  ]);
   return <CompanyPanel identity={{
     company: empresa.razonSocial,
     location: `${municipality?.name ?? "Municipio no disponible"}, ${state?.name ?? "México"}`,
     name: account.nombreAdmin,
     email: account.correoAdmin,
     role: account.rolAdmin === "ADMIN_EMPRESA" ? "Administrador de empresa" : account.rolAdmin === "SUPERADMIN" ? "Superadministrador" : "Operador",
-  }} resources={{ ...demoResources, maps, areas }} sessionAction={<LogoutButton inverse />}
+  }} resources={{ ...demoResources, maps, areas, events }} sessionAction={<LogoutButton inverse />}
     companyLogo={<CompanyLogo name={empresa.razonSocial} available={Boolean(empresa.logo)} />} />;
 }
