@@ -18,6 +18,8 @@ const ACCIONES: Record<string, { action: PanelEvent["action"]; entity: string }>
   LOGIN_BLOQUEO: { action: "Seguridad", entity: "Cuenta bloqueada temporalmente" },
   SOLICITUD_RECUPERACION: { action: "Seguridad", entity: "Solicitud de recuperación de contraseña" },
   CONTRASENIA_RESTABLECIDA: { action: "Seguridad", entity: "Contraseña restablecida" },
+  RECUPERACION_CODIGO_INCORRECTO: { action: "Seguridad", entity: "Código de recuperación incorrecto" },
+  RECUPERACION_CODIGO_AGOTADO: { action: "Seguridad", entity: "Código de recuperación agotado" },
 };
 
 type Detalle = { nombre?: unknown; nombreAnterior?: unknown; areasAgregadas?: unknown; areasEliminadas?: unknown };
