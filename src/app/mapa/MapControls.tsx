@@ -12,6 +12,9 @@ import {
 } from "@/lib/mapas/size";
 import { api, ApiError, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "./cloud";
 import { pointsWithinRect } from "./geometry";
+import { failure, messageFor, progress, success, type MessageContext, type UserMessage } from "@/lib/client/user-messages";
+import { StatusMessage } from "@/components/ui/status-message";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { Shape } from "./types";
 
 export default function MapControls({ shapes, replace, lock, background, size, onSize }: {
@@ -29,7 +32,9 @@ export default function MapControls({ shapes, replace, lock, background, size, o
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
-  const [message, setMessage] = useState("Iniciando…");
+  const [message, setMessage] = useState<UserMessage>(progress("Preparando el editor…"));
+  const [confirming, setConfirming] = useState<"new" | "load" | null>(null);
+  const lastRun = useRef<{ operation: () => Promise<void>; context: MessageContext; pending: string } | null>(null);
   const [customMode, setCustomMode] = useState(!findMapSizePreset(size.width, size.height));
   const [customDraft, setCustomDraft] = useState<{ width: string; height: string } | null>(null);
   const dirty = useRef(false);
@@ -70,7 +75,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     setLoadFailed(false);
     setNeedsLogin(false);
     setLoading(true);
-    setMessage("Iniciando…");
+    setMessage(progress("Preparando el editor…"));
     lock(true);
     try {
       const session = await api<{ user?: { idAdmin?: string; idEmp?: string }; invalido?: boolean; authError?: boolean }>("/api/auth/session");
@@ -85,18 +90,18 @@ export default function MapControls({ shapes, replace, lock, background, size, o
       const cached = cachedWorkspace();
       if (cached?.owner === owner) apply(cached);
       else apply({ owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] });
-      setMessage("Listo. Pulsa Guardar mapa para conservar tus cambios.");
+      setMessage(success("Listo. Pulsa Guardar mapa para conservar tus cambios."));
 
       try {
         const list = await api<{ idMapa: string; nombre: string }[]>("/api/mapas");
         if (alive()) setMaps(list);
       } catch {
-        if (alive()) setMessage("Listo. Pulsa Guardar mapa para conservar tus cambios. No se pudo cargar la lista de mapas guardados.");
+        if (alive()) setMessage(failure("No se pudo cargar la lista de mapas guardados. Puedes seguir editando y guardar el mapa; recarga la página para ver la lista."));
       }
     } catch (e) {
       if (alive()) {
         if (e instanceof ApiError && e.status === 401) setNeedsLogin(true);
-        setMessage(e instanceof Error ? e.message : "No se pudo iniciar");
+        setMessage(messageFor(e, "session"));
         setLoadFailed(true);
       }
     } finally {
@@ -110,19 +115,19 @@ export default function MapControls({ shapes, replace, lock, background, size, o
   const changeSize = (next: MapSize) => {
     if (!workspace) return false;
     if (!isValidMapSize(next)) {
-      setMessage(`El tamaño debe estar entre ${MAP_SIZE_MIN} y ${MAP_SIZE_MAX} px por lado.`);
+      setMessage(failure(`El tamaño debe estar entre ${MAP_SIZE_MIN} y ${MAP_SIZE_MAX} px por lado.`));
       return false;
     }
     if (next.width === size.width && next.height === size.height) return true;
     const rect = { x: 0, y: 0, width: next.width, height: next.height };
     if (shapes.some((shape) => !pointsWithinRect(shape.points, rect))) {
-      setMessage("No se puede reducir el área: hay figuras fuera del nuevo tamaño. Muévelas o elimínalas primero.");
+      setMessage(failure("No se puede reducir el área: hay figuras fuera del nuevo tamaño. Muévelas o elimínalas primero."));
       return false;
     }
     dirty.current = true;
     setWorkspace({ ...workspace, ancho: next.width, alto: next.height });
     onSize(next);
-    setMessage(`Tamaño del mapa: ${next.width} × ${next.height} px.`);
+    setMessage(success(`Tamaño del mapa: ${next.width} × ${next.height} px.`));
     return true;
   };
 
@@ -159,43 +164,52 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     if (shapes !== lastShapes.current) { dirty.current = true; lastShapes.current = shapes; }
     try { cacheWorkspace({ ...workspace, shapes }); }
     // El error de almacenamiento se comunica fuera de la sincronización del efecto.
-    catch { queueMicrotask(() => setMessage("No se pudo guardar el borrador en este navegador. Guarda el mapa antes de salir.")); }
+    catch { queueMicrotask(() => setMessage(failure("No se pudo guardar el borrador en este navegador. Guarda el mapa antes de salir."))); }
   }, [shapes, workspace, background]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
   }, []);
-  const run = async (operation: () => Promise<void>) => {
+  const run = async (operation: () => Promise<void>, context: MessageContext, pending: string) => {
     if (busy) return;
-    setBusy(true); lock(true); setMessage("Procesando…");
+    lastRun.current = { operation, context, pending };
+    setBusy(true); lock(true); setMessage(progress(pending));
     try {
       await operation();
       setNeedsLogin(false);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        setNeedsLogin(true);
-        setMessage("Tu sesión expiró. Inicia sesión de nuevo para continuar.");
-      } else setMessage(e instanceof Error ? e.message : "No se pudo completar");
+      if (e instanceof ApiError && e.status === 401) setNeedsLogin(true);
+      setMessage(messageFor(e, context));
     } finally { setBusy(false); lock(false); }
   };
+  const retry = () => { const last = lastRun.current; if (last) void run(last.operation, last.context, last.pending); };
+  const saveMap = async () => {
+    if (!workspace) return;
+    const saved = await saveWorkspace({ ...workspace, shapes, ancho: size.width, alto: size.height }); apply(saved);
+    const listUpdated = await refreshMaps();
+    setMessage(listUpdated ? success("Mapa guardado correctamente.") : success("Mapa guardado correctamente. No se pudo actualizar la lista de mapas guardados; recarga la página para verla."));
+  };
+  const loadMap = async () => {
+    if (!workspace || !choice) return;
+    apply(hydrate(await api<CloudMap>(`/api/mapas/${choice}`), workspace.owner)); setMessage(success("Mapa cargado correctamente."));
+  };
+  const startNewMap = () => {
+    if (!workspace) return;
+    apply({ owner: workspace.owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] }); setChoice(""); setMessage(success("Mapa nuevo, todavía sin guardar."));
+  };
   return <section aria-label="Guardar y cargar mapas" className="map-controls">
-    <label>Nombre del mapa <input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} className="rounded border p-2" /></label>
-    <button disabled={!workspace || busy} className="rounded bg-forest px-4 py-2 text-mint disabled:opacity-50" onClick={() => void run(async () => {
-      if (!workspace) return;
-      const saved = await saveWorkspace({ ...workspace, shapes, ancho: size.width, alto: size.height }); apply(saved);
-      const listUpdated = await refreshMaps();
-      setMessage(listUpdated ? "Mapa guardado correctamente." : "Mapa guardado correctamente. No se pudo actualizar la lista.");
-    })}>Guardar mapa</button>
+    <label>Nombre del mapa <input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} /></label>
+    <button type="button" disabled={!workspace || busy} onClick={() => void run(saveMap, "map-save", "Guardando el mapa…")}>Guardar mapa</button>
     <label>Imagen de fondo <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!workspace || busy} onChange={(e) => {
       const file = e.target.files?.[0]; e.target.value = "";
       if (!file || !workspace) return;
       void run(async () => {
-        if (!file.size || file.size > 2 * 1024 * 1024) throw new Error("La imagen debe pesar hasta 2 MiB.");
+        if (!file.size || file.size > 2 * 1024 * 1024) throw new Error("La imagen debe pesar hasta 2 MiB. Usa una imagen más ligera.");
         const { path } = await api<{ path: string }>("/api/mapas/imagen", { method: "POST", headers: { "Content-Type": file.type }, body: file });
-        dirty.current = true; setWorkspace({ ...workspace, imagenMapa: path }); setMessage("Fondo preparado. Guarda el mapa para conservar el fondo.");
-      });
+        dirty.current = true; setWorkspace({ ...workspace, imagenMapa: path }); setMessage(success("Fondo preparado. Guarda el mapa para conservar el fondo."));
+      }, "map-image", "Subiendo la imagen de fondo…");
     }} /></label>
-    <button disabled={!workspace?.imagenMapa || busy} onClick={() => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, imagenMapa: null }); } }}>Quitar fondo</button>
+    <button type="button" disabled={!workspace?.imagenMapa || busy} onClick={() => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, imagenMapa: null }); setMessage(success("Fondo quitado. Guarda el mapa para conservar el cambio.")); } }}>Quitar fondo</button>
     <div className="map-size-control">
       <label htmlFor="map-size">Tamaño del mapa</label>
       <select id="map-size" aria-label="Tamaño del mapa" disabled={!workspace || busy} value={customMode ? "custom" : presetId ?? "custom"} onChange={(event) => changePreset(event.target.value)}>
@@ -208,17 +222,17 @@ export default function MapControls({ shapes, replace, lock, background, size, o
       <label>Alto (px)<input aria-label="Alto del mapa" type="number" min={MAP_SIZE_MIN} max={MAP_SIZE_MAX} step={1} disabled={!workspace || busy} value={customHeight} onChange={(event) => setCustomDraft({ width: customWidth, height: event.target.value })} /></label>
       <button type="button" disabled={!workspace || busy} onClick={applyCustomSize}>Aplicar tamaño</button>
     </div>}
-    <button disabled={!workspace || busy} onClick={() => {
-      if (!workspace || !window.confirm("¿Crear otro mapa? Los cambios sin guardar del actual se descartarán.")) return;
-      apply({ owner: workspace.owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] }); setChoice(""); setMessage("Mapa nuevo, todavía sin guardar.");
-    }}>Nuevo mapa</button>
+    <button type="button" disabled={!workspace || busy} onClick={() => setConfirming("new")}>Nuevo mapa</button>
     <label>Mapas guardados <select aria-label="Mapas guardados" value={choice} onChange={(e) => setChoice(e.target.value)}><option value="">Seleccionar…</option>{maps.map((map) => <option key={map.idMapa} value={map.idMapa}>{map.nombre}</option>)}</select></label>
-    <button disabled={!workspace || !choice || busy} onClick={() => void run(async () => {
-      if (!workspace || !window.confirm("Se abrirá la versión guardada del mapa y se descartará el borrador actual. ¿Continuar?")) return;
-      apply(hydrate(await api<CloudMap>(`/api/mapas/${choice}`), workspace.owner)); setMessage("Mapa cargado correctamente.");
-    })}>Cargar</button>
-    {loadFailed && <button type="button" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</button>}
-    {needsLogin && <a href="/log-in" className="inline-flex min-h-11 items-center rounded bg-forest px-4 py-2 text-mint">Iniciar sesión</a>}
-    <p role="status" className="w-full">{message}</p>
+    <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("load")}>Cargar</button>
+    <StatusMessage message={message} className="map-feedback">
+      {loadFailed && <button type="button" className="map-feedback-action" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</button>}
+      {!loadFailed && message.tone === "error" && message.action === "retry" && <button type="button" className="map-feedback-action" disabled={busy} onClick={retry}>Reintentar</button>}
+      {needsLogin && <a href="/log-in" className="map-feedback-action">Iniciar sesión</a>}
+    </StatusMessage>
+    <ConfirmDialog open={confirming === "new"} title="¿Crear un mapa nuevo?" description="Los cambios sin guardar del mapa actual se descartarán. Guarda el mapa antes si quieres conservarlos."
+      confirmLabel="Crear mapa nuevo" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); startNewMap(); }} />
+    <ConfirmDialog open={confirming === "load"} title="¿Abrir el mapa guardado?" description="Se abrirá la versión guardada del mapa elegido y se descartará el borrador actual."
+      confirmLabel="Abrir mapa" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); void run(loadMap, "map-load", "Abriendo el mapa…"); }} />
   </section>;
 }

@@ -52,7 +52,7 @@ function idSeguro(id: string) {
 }
 
 
-async function body(req: Request) {
+export async function readMapJson(req: Request) {
   let origin: string;
   try { origin = new URL(process.env.NEXTAUTH_URL ?? "").origin; }
   catch { throw new AppError(503, "Servicio no disponible"); }
@@ -83,7 +83,7 @@ export async function crearMapa(req: Request) {
   const sesion = await cuenta();
   const { idEmp, idAdmin } = sesion;
   try {
-    const input = mapaSchema.parse(await body(req));
+    const input = mapaSchema.parse(await readMapJson(req));
     checkImages(input, idEmp);
     return await prisma.$transaction(async (tx) => {
       const mapa = await tx.mapa.create({ data: { idEmp, ...dataMapa(input) }, include });
@@ -128,7 +128,7 @@ export async function actualizarMapa(req: Request, id: string) {
   const { idEmp, idAdmin } = sesion;
   try {
     mapaIdSchema.parse(id);
-    const { version, ...input } = actualizarMapaSchema.parse(await body(req));
+    const { version, ...input } = actualizarMapaSchema.parse(await readMapJson(req));
     checkImages(input, idEmp);
     return await prisma.$transaction(async (tx) => {
       const existing = await tx.mapa.findFirst({

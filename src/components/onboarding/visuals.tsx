@@ -6,7 +6,7 @@ export function Icon({
   name,
   className = "",
 }: {
-  name: "arrow" | "layers" | "shield" | "pin" | "upload" | "check" | "back";
+  name: "arrow" | "layers" | "shield" | "pin" | "upload" | "check" | "back" | "alert" | "progress";
   className?: string;
 }) {
   const paths = {
@@ -27,6 +27,13 @@ export function Icon({
     ),
     upload: <path d="M12 16V3M7 8l5-5 5 5M4 16v5h16v-5" />,
     check: <path d="m5 12 4 4L19 6" />,
+    alert: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7.5v5.5M12 16.5h.01" />
+      </>
+    ),
+    progress: <path d="M12 3a9 9 0 1 0 9 9" />,
   };
   return (
     <svg
@@ -202,7 +209,7 @@ export function AuthShell({
         >
           {children}
         </div>
-        <footer className="auth-footer mt-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0 border-t border-deep/15 py-2 text-[9px]">
+        <footer className="auth-footer mt-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0 border-t border-deep/15 py-2 text-xs">
           <span>GFW Modular Systems</span>
           <LegalLinks />
           <span>Diseñado para conectar.</span>

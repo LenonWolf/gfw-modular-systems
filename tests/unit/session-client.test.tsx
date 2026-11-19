@@ -41,3 +41,15 @@ it("reports an unconfirmed registration failure and clears its password",async()
  fireEvent.click(screen.getByRole("button",{name:"Crear empresa y cuenta"}));
  await screen.findByText(/No pudimos confirmar el resultado/);expect((screen.getByLabelText("Contraseña",{exact:true}) as HTMLInputElement).value).toBe("");expect(mocks.replace).not.toHaveBeenCalled();
 });
+it("muestra el aviso de bloqueo y mantiene el mismo mensaje genérico ante cualquier rechazo",async()=>{
+ const messages:string[]=[];
+ for (const error of ["CredentialsSignin","AccessDenied"]) {
+  mocks.signIn.mockResolvedValue({ok:false,error});await enterLogin();
+  messages.push((await screen.findByRole("alert")).textContent ?? "");
+  expect(screen.getByText(/después de 5 intentos fallidos el acceso se bloquea durante 15 minutos/)).toBeTruthy();
+  expect(screen.getByRole("link",{name:"¿Olvidaste tu contraseña?"}).getAttribute("href")).toBe("/recuperar-contrasena");
+  cleanup();
+ }
+ expect(messages[0]).toBe("No pudimos iniciar sesión. Revisa tus datos e inténtalo de nuevo.");
+ expect(messages[1]).toBe(messages[0]);
+});

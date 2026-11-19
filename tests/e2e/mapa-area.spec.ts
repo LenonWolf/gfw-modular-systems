@@ -31,7 +31,7 @@ test("public area page reads and saves local information without a session", asy
     .getByLabel("Descripción")
     .fill("Información actualizada desde la página pública.");
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("guardada");
+  await expect(page.getByRole("status").filter({ hasText: "guardada" })).toBeVisible();
 
   const stored = await page.evaluate(() => {
     const value = localStorage.getItem("gfw:areas:v1");

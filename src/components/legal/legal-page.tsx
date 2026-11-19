@@ -48,7 +48,7 @@ export function LegalPage({
                   href={`#${section.id}`}
                   className="inline-flex min-h-11 items-center gap-2 underline-offset-4 hover:underline"
                 >
-                  <span className="font-mono text-[10px]">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="font-mono text-xs">{String(index + 1).padStart(2, "0")}</span>
                   {section.title}
                 </a>
               </li>
@@ -59,7 +59,7 @@ export function LegalPage({
         <article className="min-w-0 max-w-[720px]">
           <span className="eyebrow">{eyebrow}</span>
           <h1 className="my-3 text-[clamp(30px,4vw,46px)] font-medium leading-[1.1] tracking-tight">{title}</h1>
-          <p className="font-mono text-[11px]">Última actualización: {FECHA_ACTUALIZACION_LEGAL}</p>
+          <p className="font-mono text-xs">Última actualización: {FECHA_ACTUALIZACION_LEGAL}</p>
           <p className="mt-5 text-[15px] leading-7">{intro}</p>
           <p
             role="note"
@@ -83,7 +83,7 @@ export function LegalPage({
         </article>
       </main>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-deep/20 pt-4 text-[11px] print:hidden">
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-deep/20 pt-4 text-xs print:hidden">
         <span>© 2026 GFW Modular Systems</span>
         <LegalLinks />
       </footer>

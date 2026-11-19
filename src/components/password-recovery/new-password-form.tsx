@@ -141,7 +141,7 @@ export function NewPasswordForm() {
           </button>
         </fieldset>
       </form>
-      <p className="demo-note">
+      <p className="form-note">
         <Icon name="shield" />
         <span>Usa una contraseña única que no hayas usado en otros sitios.</span>
       </p>

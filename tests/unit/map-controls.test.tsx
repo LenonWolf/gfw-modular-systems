@@ -135,5 +135,48 @@ it("bloquea reducir el área si hay figuras fuera", async () => {
   fireEvent.change(screen.getByLabelText("Alto del mapa"), { target: { value: "240" } });
   fireEvent.click(screen.getByRole("button", { name: "Aplicar tamaño" }));
   expect(onSize).not.toHaveBeenCalled();
-  expect(screen.getByRole("status").textContent).toMatch(/hay figuras fuera/);
+  expect(screen.getByRole("alert").textContent).toMatch(/hay figuras fuera/);
+});
+
+it("traduce los errores de la API al guardar y ofrece reintentar", async () => {
+  mock.save.mockRejectedValueOnce(new ApiError(503, "Servicio no disponible")).mockResolvedValueOnce({ ...workspace, id: "mapa", version: 1 });
+  renderControls();
+  await screen.findByText(/Listo\. Pulsa/);
+  fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
+  const alert = await screen.findByRole("alert", {}, { timeout: 2000 });
+  await waitFor(() => expect(alert.textContent).toMatch(/No se pudo guardar el mapa\. El servicio no está disponible/));
+  expect(alert.textContent).not.toMatch(/Servicio no disponible$/);
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await screen.findByText("Mapa guardado correctamente.");
+  expect(mock.save).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  [413, /supera el tamaño permitido de 2 MiB/],
+  [415, /Ese formato de imagen no es compatible\. Usa PNG, JPG o WebP\./],
+])("traduce el estado %i al subir la imagen de fondo", async (status, text) => {
+  mock.api.mockImplementation((url: string) => url === "/api/mapas/imagen"
+    ? Promise.reject(new ApiError(status, "Formato no permitido"))
+    : Promise.resolve(url === "/api/auth/session" ? { user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false } : []));
+  renderControls();
+  await screen.findByText(/Listo\. Pulsa/);
+  const file = new File(["x"], "fondo.png", { type: "image/png" });
+  fireEvent.change(screen.getByLabelText("Imagen de fondo"), { target: { files: [file] } });
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(text));
+  expect(screen.getByRole("alert").textContent).not.toMatch(/Formato no permitido/);
+});
+
+it("pide confirmación accesible antes de crear un mapa nuevo", async () => {
+  const replace = vi.fn();
+  render(<MapControls shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
+  await screen.findByText(/Listo\. Pulsa/);
+  replace.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Nuevo mapa" }));
+  expect(screen.getByRole("dialog", { name: "¿Crear un mapa nuevo?" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(replace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Nuevo mapa" }));
+  fireEvent.click(screen.getByRole("button", { name: "Crear mapa nuevo" }));
+  expect(replace).toHaveBeenCalledWith([]);
+  expect(screen.getByRole("status").textContent).toBe("Mapa nuevo, todavía sin guardar.");
 });

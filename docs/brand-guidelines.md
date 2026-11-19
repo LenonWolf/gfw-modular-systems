@@ -16,6 +16,22 @@ toda UI nueva o modificada, incluidas las pantallas Welcome, Sign-In y Log-In.
 Los valores hexadecimales son requisitos de marca. Los tokens y usos son una
 propuesta inicial de aplicación; pueden adaptarse manteniendo la paleta.
 
+## Colores funcionales de estado
+
+Colores aprobados exclusivamente para comunicar errores. No son colores de marca:
+no deben usarse como decoración, fondo de secciones ni acción principal. Siempre
+van acompañados de texto o icono.
+
+| Color | Token | Uso | Contraste verificado (WCAG 2.x) |
+| --- | --- | --- | --- |
+| `#7F1D1D` | `error-text` | Texto de mensajes de error. | 5.29:1 sobre `#A9C2B6`, 7.83:1 sobre `#A4F4CF`, 8.20:1 sobre `#FEE2E2`. |
+| `#FEE2E2` | `error-surface` | Fondo de resúmenes y mensajes de error. | Fondo; el texto encima usa `error-text`. |
+| `#B91C1C` | `error-border` | Bordes e iconos de campos o mensajes con error. | 3.41:1 sobre `#A9C2B6`, 5.30:1 sobre `#FEE2E2` (mínimo 3:1 no textual). |
+
+`#B91C1C` no debe usarse como color de texto sobre `#A9C2B6` (3.41:1, por debajo
+de 4.5:1). Los éxitos y los estados de progreso usan solo la paleta oficial
+(`#113323` sobre `#A4F4CF` o `#A9C2B6`) con un icono.
+
 ## Reglas para diseñar e implementar
 
 - Usar esta paleta como base de los componentes, fondos, textos, bordes y estados

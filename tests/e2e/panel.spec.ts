@@ -14,8 +14,15 @@ test("explores maps, linked modules and read-only log without API or web storage
   await expect(page.getByRole("button", { name: /Cerrar sesión/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Volver al inicio" })).toBeVisible();
   await section(page, "Mapas y áreas");
+  const receptionDetails = page.getByRole("region", { name: "Áreas del mapa" }).getByText("Punto de bienvenida y orientación para visitantes.");
+  await expect(receptionDetails).toBeHidden();
+  await page.getByRole("button", { name: "Mostrar información de Recepción" }).click();
+  await expect(receptionDetails).toBeVisible();
+  await page.getByRole("button", { name: "Ocultar información de Recepción" }).click();
+  await expect(receptionDetails).toBeHidden();
   await page.getByRole("button", { name: "03 Administración" }).click();
-  await expect(page.getByRole("region", { name: "Detalle del área" })).toContainText("Área de coordinación");
+  await expect(page.getByRole("button", { name: "Ocultar información de Administración" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Áreas del mapa" })).toContainText("Área de coordinación");
   await page.getByRole("button", { name: /Guía de servicios/ }).click();
   await expect(page.getByRole("heading", { name: "Módulos informativos", exact: true })).toBeFocused();
   await expect(page.getByRole("region", { name: "Detalle del módulo" })).toContainText("Contenido de ejemplo en preparación");
@@ -26,14 +33,14 @@ test("explores maps, linked modules and read-only log without API or web storage
   await expect(page.getByRole("status")).toContainText("3 módulos");
   await section(page, "Mapas y áreas");
   await page.getByLabel("Mapa de ejemplo").selectOption("demo-services");
-  await expect(page.getByRole("region", { name: "Detalle del área" })).toContainText("Selecciona un área");
+  await expect(page.getByRole("region", { name: "Áreas del mapa" })).toContainText("Información general sobre los servicios disponibles.");
   await page.getByRole("button", { name: "01 Orientación" }).focus(); await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "01 Orientación" })).toHaveAttribute("aria-pressed", "true");
   await section(page, "Bitácora");
   await page.getByLabel("Acción").selectOption("Creación");
   await expect(page.getByText("Centro de servicios", { exact: true })).toBeVisible();
   await expect(page.getByText("Guía de servicios", { exact: true })).toHaveCount(0);
-  await page.getByLabel("Buscar entidad").fill("inexistente"); await expect(page.getByText(/No hay actividad de ejemplo/)).toBeVisible();
+  await page.getByLabel("Buscar entidad").fill("inexistente"); await expect(page.getByText(/No hay actividad para esta consulta/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Editar|Borrar|Publicar|Guardar|Exportar/ })).toHaveCount(0);
   await page.reload(); await expect(page.getByRole("heading", { name: "Resumen", exact: true })).toBeVisible();
   await section(page, "Mapas y áreas"); await expect(page.getByLabel("Mapa de ejemplo")).toHaveValue("demo-central");
@@ -65,6 +72,10 @@ for (const width of [360, 768, 1440, 1920]) {
       expect(tiny).toEqual([]);
       await expect(page.getByTestId("panel-section")).toHaveCSS("opacity", "1");
       await expect(page.getByTestId("panel-section")).toHaveCSS("transform", "none");
+      if (name === "Mapas y áreas") {
+        await expect(page.getByRole("region", { name: "Áreas del mapa" }).getByRole("article")).toHaveCount(4);
+        await page.screenshot({ path: testInfo.outputPath(`panel-areas-${width}.png`), fullPage: true });
+      }
     }
     await section(page, "Resumen");
     await page.screenshot({ path: testInfo.outputPath(`panel-${width}.png`), fullPage: true });
