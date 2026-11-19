@@ -4,6 +4,7 @@ import { authorizedAccount } from "@/lib/server/session";
 import { AppError, manejarError } from "@/lib/errors";
 import { mapaSchema, actualizarMapaSchema, mapaIdSchema } from "@/lib/validation/mapas";
 import type { z } from "zod";
+import { ZodError } from "zod";
 
 import { registrarBitacora } from "../audit";
 
@@ -27,6 +28,29 @@ async function cuenta() {
   if (!account) throw new AppError(401, "No autenticado");
   return { idEmp: account.empresa.idEmp, idAdmin: account.idAdmin };
 }
+
+
+// registra intentos fallidos o rechazados de un admin identificado
+// solo guarda el codigo HTTP, nunca el mensaje interno del error
+async function registrarRechazo(
+  sesion: { idEmp: string; idAdmin: string },
+  accion: string,
+  error: unknown,
+  detalle: Record<string, unknown> = {},
+) {
+  const status = error instanceof AppError ? error.status : error instanceof ZodError ? 400 : 500;
+  try {
+    await registrarBitacora({ ...sesion, accion, entidad: "Mapa", detalle: { ...detalle, status } });
+  } catch {
+    console.error("[BITACORA_ERROR]", { accion });
+  }
+}
+
+// el id viene de la URL: solo se guarda si tiene forma de UUID
+function idSeguro(id: string) {
+  return /^[0-9a-f-]{36}$/i.test(id) ? id : "invalido";
+}
+
 
 async function body(req: Request) {
   let origin: string;
@@ -56,49 +80,90 @@ export async function listarMapas(req: Request) {
 }
 
 export async function crearMapa(req: Request) {
-  const { idEmp, idAdmin } = await cuenta();
-  const input = mapaSchema.parse(await body(req));
-  checkImages(input, idEmp);
-  // el mapa y su registro en bitacora se guardan juntos: o se guardan los dos o ninguno
-  return prisma.$transaction(async (tx) => {
-    const mapa = await tx.mapa.create({ data: { idEmp, ...dataMapa(input) }, include });
-    await registrarBitacora({
-      idEmp,
-      idAdmin,
-      accion: "MAPA_CREADO",
-      entidad: "Mapa",
-      detalle: { idMapa: mapa.idMapa, nombre: mapa.nombre, figuras: mapa.figuras.length },
-    }, tx);
-    return mapa;
-  });
+  const sesion = await cuenta();
+  const { idEmp, idAdmin } = sesion;
+  try {
+    const input = mapaSchema.parse(await body(req));
+    checkImages(input, idEmp);
+    return await prisma.$transaction(async (tx) => {
+      const mapa = await tx.mapa.create({ data: { idEmp, ...dataMapa(input) }, include });
+      await registrarBitacora({
+        idEmp,
+        idAdmin,
+        accion: "MAPA_CREADO",
+        entidad: "Mapa",
+        detalle: {
+          idMapa: mapa.idMapa,
+          nombre: mapa.nombre,
+          figuras: mapa.figuras.length,
+          areas: mapa.figuras.flatMap((f) => (f.area ? [f.area.nombre] : [])),
+        },
+      }, tx);
+      return mapa;
+    });
+  } catch (error) {
+    await registrarRechazo(sesion, "MAPA_CREACION_FALLIDA", error);
+    throw error;
+  }
 }
 
 export async function obtenerMapa(id: string) {
-  const { idEmp } = await cuenta(); mapaIdSchema.parse(id);
-  const mapa = await prisma.mapa.findFirst({ where: { idMapa: id, idEmp }, include });
-  if (!mapa) throw new AppError(404, "Mapa no encontrado");
-  return mapa;
+  const sesion = await cuenta();
+  const { idEmp, idAdmin } = sesion;
+  try {
+    mapaIdSchema.parse(id);
+    const mapa = await prisma.mapa.findFirst({ where: { idMapa: id, idEmp }, include });
+    if (!mapa) throw new AppError(404, "Mapa no encontrado");
+    await registrarBitacora({ idEmp, idAdmin, accion: "MAPA_CONSULTADO", entidad: "Mapa", detalle: { idMapa: mapa.idMapa, nombre: mapa.nombre } });
+    return mapa;
+  } catch (error) {
+    // un 404 aqui puede ser alguien intentando abrir el mapa de otra empresa
+    await registrarRechazo(sesion, "MAPA_CONSULTA_FALLIDA", error, { idMapa: idSeguro(id) });
+    throw error;
+  }
 }
 
 export async function actualizarMapa(req: Request, id: string) {
-  const { idEmp, idAdmin } = await cuenta(); mapaIdSchema.parse(id);
-  const { version, ...input } = actualizarMapaSchema.parse(await body(req));
-  checkImages(input, idEmp);
-  return prisma.$transaction(async (tx) => {
-    const existing = await tx.mapa.findFirst({ where: { idMapa: id, idEmp }, select: { idMapa: true } });
-    if (!existing) throw new AppError(404, "Mapa no encontrado");
-    const { figuras, ...mapa } = dataMapa(input);
-    const result = await tx.mapa.updateMany({ where: { idMapa: id, idEmp, version }, data: { ...mapa, version: { increment: 1 } } });
-    if (!result.count) throw new AppError(409, "El mapa cambió; vuelve a cargarlo antes de guardar");
-    await tx.figura.deleteMany({ where: { idMapa: id } });
-    const actualizado = await tx.mapa.update({ where: { idMapa: id }, data: { figuras }, include });
-    await registrarBitacora({
-      idEmp,
-      idAdmin,
-      accion: "MAPA_ACTUALIZADO",
-      entidad: "Mapa",
-      detalle: { idMapa: id, nombre: actualizado.nombre, version: actualizado.version, figuras: actualizado.figuras.length },
-    }, tx);
-    return actualizado;
-  });
+  const sesion = await cuenta();
+  const { idEmp, idAdmin } = sesion;
+  try {
+    mapaIdSchema.parse(id);
+    const { version, ...input } = actualizarMapaSchema.parse(await body(req));
+    checkImages(input, idEmp);
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.mapa.findFirst({
+        where: { idMapa: id, idEmp },
+        select: { idMapa: true, nombre: true, figuras: { select: { area: { select: { nombre: true } } } } },
+      });
+      if (!existing) throw new AppError(404, "Mapa no encontrado");
+      const { figuras, ...mapa } = dataMapa(input);
+      const result = await tx.mapa.updateMany({ where: { idMapa: id, idEmp, version }, data: { ...mapa, version: { increment: 1 } } });
+      if (!result.count) throw new AppError(409, "El mapa cambió; vuelve a cargarlo antes de guardar");
+      await tx.figura.deleteMany({ where: { idMapa: id } });
+      const actualizado = await tx.mapa.update({ where: { idMapa: id }, data: { figuras }, include });
+
+      const antes = existing.figuras.flatMap((f) => (f.area ? [f.area.nombre] : []));
+      const despues = actualizado.figuras.flatMap((f) => (f.area ? [f.area.nombre] : []));
+      await registrarBitacora({
+        idEmp,
+        idAdmin,
+        accion: "MAPA_ACTUALIZADO",
+        entidad: "Mapa",
+        detalle: {
+          idMapa: id,
+          nombre: actualizado.nombre,
+          ...(existing.nombre !== actualizado.nombre ? { nombreAnterior: existing.nombre } : {}),
+          version: actualizado.version,
+          figurasAntes: existing.figuras.length,
+          figurasDespues: actualizado.figuras.length,
+          areasAgregadas: despues.filter((n) => !antes.includes(n)),
+          areasEliminadas: antes.filter((n) => !despues.includes(n)),
+        },
+      }, tx);
+      return actualizado;
+    });
+  } catch (error) {
+    await registrarRechazo(sesion, "MAPA_ACTUALIZACION_FALLIDA", error, { idMapa: idSeguro(id) });
+    throw error;
+  }
 }

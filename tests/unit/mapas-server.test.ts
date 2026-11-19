@@ -40,21 +40,26 @@ describe("backend de mapas", () => {
     expect(data.figuras.create[0]).not.toHaveProperty("area");
     expect(data.figuras.create[0].puertas).toEqual([]);
   });
+
   it("rechaza origen externo y campos de propiedad enviados por cliente", async () => {
     await expect(crearMapa(request(input, "https://externo.test"))).rejects.toMatchObject({ status: 403 });
     expect(mapaSchema.safeParse({ ...input, idEmp: "otra" }).success).toBe(false);
     expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ accion: "MAPA_CREACION_FALLIDA", detalle: expect.objectContaining({ status: 403 }) }));
   });
 
   it("rechaza una versión antigua sin borrar figuras", async () => {
-    mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 0 });
+    mocks.findFirst.mockResolvedValue({ idMapa: id, nombre: "Planta", figuras: [] }); mocks.updateMany.mockResolvedValue({ count: 0 });
     await expect(actualizarMapa(request({ ...input, version: 1 }), id)).rejects.toMatchObject({ status: 409 });
     expect(mocks.deleteMany).not.toHaveBeenCalled();
-    expect(mocks.bitacora).not.toHaveBeenCalled();
+
+    expect(mocks.bitacora).toHaveBeenCalledTimes(1);
+    expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ accion: "MAPA_ACTUALIZACION_FALLIDA", detalle: expect.objectContaining({ status: 409 }) }));
+
   });
 
   it("reemplaza el conjunto y aumenta la versión dentro de la transacción", async () => {
-    mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.findFirst.mockResolvedValue({ idMapa: id, nombre: "Planta", figuras: [] }); mocks.updateMany.mockResolvedValue({ count: 1 });
     await actualizarMapa(request({ ...input, version: 2 }), id);
     expect(mocks.updateMany.mock.calls[0][0].where).toEqual({ idMapa: id, idEmp: "empresa-sesion", version: 2 });
     expect(mocks.updateMany.mock.calls[0][0].data.version).toEqual({ increment: 1 });
@@ -74,7 +79,7 @@ describe("backend de mapas", () => {
 
   // NUEVA: al editar un mapa se registra en la bitácora
   it("registra la actualización en la bitácora", async () => {
-    mocks.findFirst.mockResolvedValue({ idMapa: id }); mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.findFirst.mockResolvedValue({ idMapa: id, nombre: "Planta", figuras: [] }); mocks.updateMany.mockResolvedValue({ count: 1 });
     await actualizarMapa(request({ ...input, version: 2 }), id);
     expect(mocks.bitacora).toHaveBeenCalledWith(
       expect.objectContaining({ idEmp: "empresa-sesion", idAdmin: "admin-sesion", accion: "MAPA_ACTUALIZADO" }),
@@ -100,5 +105,25 @@ describe("backend de mapas", () => {
     expect(mapaSchema.safeParse({ ...input, alto: 4097 }).success).toBe(false);
     expect(mapaSchema.safeParse({ ...input, imagenMapa: "data:image/png;base64,xxx" }).success).toBe(false);
     expect(mapaSchema.safeParse({ ...input, figuras: [{ ...input.figuras[0], tipo: "POLIGONO" }] }).success).toBe(false);
+  });
+
+  it("registra la consulta de un mapa", async () => {
+    mocks.findFirst.mockResolvedValue({ idMapa: id, nombre: "Planta", figuras: [] });
+    await obtenerMapa(id);
+    expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ accion: "MAPA_CONSULTADO", idAdmin: "admin-sesion" }));
+  });
+
+  it("registra el intento de abrir un mapa ajeno o inexistente", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+    await expect(obtenerMapa(id)).rejects.toMatchObject({ status: 404 });
+    expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ accion: "MAPA_CONSULTA_FALLIDA", detalle: { idMapa: id, status: 404 } }));
+  });
+  
+  it("detalla qué áreas se agregaron y quitaron al editar", async () => {
+    mocks.findFirst.mockResolvedValue({ idMapa: id, nombre: "Planta vieja", figuras: [{ area: { nombre: "Recepción" } }] });
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.update.mockResolvedValue({ idMapa: id, nombre: "Planta", version: 3, figuras: [{ area: { nombre: "Caja" } }] });
+    await actualizarMapa(request({ ...input, version: 2 }), id);
+    expect(mocks.bitacora.mock.calls[0][0].detalle).toMatchObject({ nombreAnterior: "Planta vieja", areasAgregadas: ["Caja"], areasEliminadas: ["Recepción"] });
   });
 });

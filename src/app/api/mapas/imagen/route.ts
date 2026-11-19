@@ -1,6 +1,8 @@
 import { authorizedAccount } from "@/lib/server/session";
 import { AppError, manejarError } from "@/lib/errors";
-import { prepareLogo, uploadLogo, downloadLogo } from "@/lib/server/logo";
+import { registrarBitacora } from "@/lib/audit";
+import { prepareLogo, uploadLogo, downloadLogo, deleteLogo } from "@/lib/server/logo";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 async function account() {
@@ -28,6 +30,20 @@ export async function POST(req: Request) {
     const file = new File([Buffer.concat(chunks, size)], `imagen.${type === "image/jpeg" ? "jpg" : type.split("/")[1]}`, { type });
     // Usa el almacenamiento privado ya configurado; sin crear buckets externos.
     const path = await uploadLogo(user.empresa.idEmp, await prepareLogo(file));
+    // si no se puede registrar, la imagen se borra: nada se sube sin dejar rastro
+    try {
+      await registrarBitacora({
+        idEmp: user.empresa.idEmp,
+        idAdmin: user.idAdmin,
+        accion: "IMAGEN_SUBIDA",
+        entidad: "Imagen",
+        detalle: { ruta: path, tipo: type, bytes: size },
+      });
+    } catch (error) {
+      await deleteLogo(path).catch(() => {});
+      throw error;
+    }
+
     return Response.json({ path }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (e) { return manejarError(e); }
 }
