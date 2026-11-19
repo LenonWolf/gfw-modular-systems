@@ -6,6 +6,7 @@ import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { Brand, Icon } from "@/components/onboarding/visuals";
 import { eventDate, filterEvents, filterModules, resourceCounts, type PanelEvent, type PanelIdentity, type PanelResources } from "./panel-data";
 import { MapPreview } from "./map-preview";
+import { PanelAreas } from "./panel-areas";
 
 const sections = [
   { id: "overview", label: "Resumen", description: "Una perspectiva clara de tu organización." },
@@ -52,18 +53,21 @@ function EventList({ items }: { items: PanelEvent[] }) {
   </li>)}</ol> : <Empty>No hay actividad para esta consulta.</Empty>;
 }
 
-export function CompanyPanel({ identity, resources, preview = false, sessionAction, companyLogo }: {
+export function CompanyPanel({ identity, resources, preview = false, sessionAction, companyLogo, initialMapId, initialAreaId }: {
   identity: PanelIdentity; resources: PanelResources; preview?: boolean; sessionAction: ReactNode; companyLogo: ReactNode;
+  initialMapId?: string; initialAreaId?: string;
 }) {
-  return <MotionConfig reducedMotion="user"><PanelContent identity={identity} resources={resources} preview={preview} sessionAction={sessionAction} companyLogo={companyLogo} /></MotionConfig>;
+  return <MotionConfig reducedMotion="user"><PanelContent identity={identity} resources={resources} preview={preview} sessionAction={sessionAction} companyLogo={companyLogo} initialMapId={initialMapId} initialAreaId={initialAreaId} /></MotionConfig>;
 }
 
-function PanelContent({ identity, resources, preview, sessionAction, companyLogo }: {
+function PanelContent({ identity, resources, preview, sessionAction, companyLogo, initialMapId, initialAreaId }: {
   identity: PanelIdentity; resources: PanelResources; preview: boolean; sessionAction: ReactNode; companyLogo: ReactNode;
+  initialMapId?: string; initialAreaId?: string;
 }) {
-  const [section, setSection] = useState<Section>("overview");
-  const [mapId, setMapId] = useState(resources.maps[0]?.id ?? "");
-  const [areaId, setAreaId] = useState<string>();
+  const validInitialMap = resources.maps.some((item) => item.id === initialMapId) ? initialMapId : undefined;
+  const [section, setSection] = useState<Section>(validInitialMap ? "maps" : "overview");
+  const [mapId, setMapId] = useState(validInitialMap ?? resources.maps[0]?.id ?? "");
+  const [areaId, setAreaId] = useState<string | undefined>(initialAreaId);
   const [moduleId, setModuleId] = useState<string>();
   const [moduleQuery, setModuleQuery] = useState("");
   const [moduleStatus, setModuleStatus] = useState("Todos");
@@ -77,7 +81,6 @@ function PanelContent({ identity, resources, preview, sessionAction, companyLogo
   const active = sections.find((item) => item.id === section)!;
   const map = resources.maps.find((item) => item.id === mapId);
   const areas = resources.areas.filter((item) => item.mapId === mapId);
-  const area = areas.find((item) => item.id === areaId);
   const modules = filterModules(resources.modules ?? [], moduleQuery, moduleStatus);
   const selectedModule = modules.find((item) => item.id === moduleId);
   const events = filterEvents(resources.events ?? [], eventQuery, eventAction);
@@ -90,6 +93,15 @@ function PanelContent({ identity, resources, preview, sessionAction, companyLogo
   }
   function openModule(id: string) {
     setModuleQuery(""); setModuleStatus("Todos"); setModuleId(id); navigate("modules");
+  }
+  function selectArea(id: string | undefined) {
+    setAreaId(id);
+    if (!id) return;
+    requestAnimationFrame(() => {
+      const element = document.getElementById(`panel-area-${id}`);
+      element?.focus({ preventScroll: true });
+      element?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion ? "instant" : "smooth" });
+    });
   }
   return <div className="min-h-svh bg-sage text-deep lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
     <aside className="sticky top-0 hidden h-svh flex-col bg-deep p-6 text-mint lg:flex">
@@ -120,7 +132,15 @@ function PanelContent({ identity, resources, preview, sessionAction, companyLogo
           </div>}
           {section === "maps" && <div className="grid gap-6">
             <div className="flex flex-wrap items-end justify-between gap-4"><label className="block max-w-md text-sm font-medium">{preview ? "Mapa de ejemplo" : "Mapa guardado"}<select className={field} value={mapId} onChange={(event) => { setMapId(event.target.value); setAreaId(undefined); }}>{resources.maps.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><Link href="/mapa" className={control}>Abrir editor de mapas <span aria-hidden="true">↗</span></Link></div>
-            {map ? <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"><section className={card}><h2 className="text-lg font-medium">{map.name}</h2><p className="mt-2 mb-5 text-sm">{map.description}</p><MapPreview map={map} areas={areas} selected={areaId} onSelect={setAreaId} /><h3 className="mt-5 mb-3 text-sm font-medium">Selecciona un área</h3><div className="grid gap-2 sm:grid-cols-2">{areas.map((item, index) => <button key={item.id} type="button" aria-pressed={areaId === item.id} onClick={() => setAreaId(item.id)} className={`${control} flex items-center gap-3 text-left ${areaId === item.id ? "bg-mint font-semibold" : ""}`}><span className="font-mono text-xs">{String(index + 1).padStart(2, "0")}</span>{item.name}{areaId === item.id && <Icon name="check" />}</button>)}</div>{!areas.length && <Empty>{preview ? "Este mapa no tiene áreas de ejemplo." : "Este mapa no tiene áreas guardadas."}</Empty>}</section><section className={card} aria-label="Detalle del área" aria-live="polite">{area ? <><p className={small}>Área seleccionada · {preview ? "Ejemplo" : "Mapa guardado"}</p><h2 className="mt-3 text-xl font-medium">{area.name}</h2><div className="mt-4 grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"><div>{area.imageSrc ? <img src={area.imageSrc} alt={`Imagen de ${area.name}`} className="max-h-56 w-full rounded-xl border border-forest/40 bg-sage object-cover" /> : <div className="flex min-h-32 items-center justify-center rounded-xl border border-dashed border-forest/40 bg-sage/50 px-3 py-6 text-center text-sm text-deep">Sin imagen del área</div>}</div><p className="whitespace-pre-wrap text-sm leading-7">{area.description || "Sin descripción."}</p></div><h3 className="mt-7 mb-3 text-sm font-semibold">Módulos vinculados</h3>{resources.modules ? <><div className="grid gap-2">{resources.modules.filter((item) => item.areaId === area.id).map((item) => <button type="button" key={item.id} className={`${control} text-left`} onClick={() => openModule(item.id)}>{item.title} <span aria-hidden="true">→</span></button>)}</div>{!resources.modules.some((item) => item.areaId === area.id) && <Empty>{preview ? "Esta área no tiene módulos de ejemplo." : "Esta área no tiene módulos vinculados."}</Empty>}</> : <p className="text-sm leading-7">Los módulos informativos aún no están disponibles.</p>}</> : <><Icon name="pin" /><h2 className="mt-4 text-lg font-medium">Cada espacio tiene un contexto</h2><p className="mt-3 text-sm leading-7">Selecciona un área del plano o de la lista para consultar su imagen, descripción y módulos informativos.</p></>}</section></div> : <Empty>{preview ? "No hay mapas de ejemplo disponibles." : <>Todavía no hay mapas guardados. <Link href="/mapa" className="font-semibold underline underline-offset-4">Crear tu primer mapa</Link></>}</Empty>}
+            {map ? <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(300px,1fr)]">
+              <section className={card}>
+                <h2 className="text-lg font-medium">{map.name}</h2>
+                <p className="mt-2 mb-5 text-sm">{map.description}</p>
+                <MapPreview map={map} areas={areas} selected={areaId} onSelect={selectArea} />
+                <p className="mt-4 text-sm leading-7">Selecciona una figura para localizar su información en la lista de áreas.</p>
+              </section>
+              <PanelAreas areas={areas} modules={resources.modules} selected={areaId} preview={preview} onSelect={selectArea} openModule={openModule} />
+            </div> : <Empty>{preview ? "No hay mapas de ejemplo disponibles." : <>Todavía no hay mapas guardados. <Link href="/mapa" className="font-semibold underline underline-offset-4">Crear tu primer mapa</Link></>}</Empty>}
           </div>}
           {section === "modules" && !resources.modules && <Unavailable title="Módulos informativos aún no disponibles">Aquí podrás crear y consultar el contenido informativo vinculado a cada área de tus mapas. Mientras tanto, puedes preparar tus espacios en el editor de mapas. <Link href="/mapa" className="font-semibold underline underline-offset-4">Abrir editor de mapas</Link></Unavailable>}
           {section === "modules" && resources.modules && <div className="grid gap-6">

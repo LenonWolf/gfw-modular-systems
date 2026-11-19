@@ -12,7 +12,7 @@ const technical = /Datos inválidos|Formato no permitido|Solicitud demasiado gra
 
 describe("messageFor", () => {
   it.each([400, 401, 403, 404, 409, 413, 415, 429, 500, 502, 503, 504, 418])("no expone el mensaje original ni el código %i", (status) => {
-    const contexts: MessageContext[] = ["map-save", "map-load", "map-list", "map-image", "area-image", "logo", "session"];
+    const contexts: MessageContext[] = ["map-save", "map-load", "map-list", "map-image", "area-image", "area-load", "area-save", "logo", "session"];
     for (const context of contexts) {
       const message = messageFor(api(status, "Datos inválidos"), context);
       expect(message.tone).toBe("error");
@@ -43,6 +43,12 @@ describe("messageFor", () => {
 
   it("explica el conflicto de versión al guardar", () => {
     expect(messageFor(api(409), "map-save").text).toMatch(/El mapa cambió/);
+  });
+
+  it("explica los conflictos y ausencias del área guardada", () => {
+    expect(messageFor(api(409), "area-save").text).toMatch(/El área cambió.*Recárgala/);
+    expect(messageFor(api(404), "area-load").text).toMatch(/Esta área ya no existe/);
+    expect(messageFor(api(400, "Datos inválidos"), "area-save").text).toMatch(/^No se pudo guardar el área\./);
   });
 
   it("traduce la falta de conexión", () => {

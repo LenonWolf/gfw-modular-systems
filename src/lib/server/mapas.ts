@@ -24,7 +24,7 @@ async function empresa() {
   if (!account) throw new AppError(401, "No autenticado");
   return account.empresa.idEmp;
 }
-async function body(req: Request) {
+export async function readMapJson(req: Request) {
   let origin: string;
   try { origin = new URL(process.env.NEXTAUTH_URL ?? "").origin; }
   catch { throw new AppError(503, "Servicio no disponible"); }
@@ -52,7 +52,7 @@ export async function listarMapas(req: Request) {
 }
 export async function crearMapa(req: Request) {
   const idEmp = await empresa();
-  const input = mapaSchema.parse(await body(req));
+  const input = mapaSchema.parse(await readMapJson(req));
   checkImages(input, idEmp);
   // La creación anidada es atómica, incluidas figuras y áreas.
   return prisma.mapa.create({ data: { idEmp, ...dataMapa(input) }, include });
@@ -65,7 +65,7 @@ export async function obtenerMapa(id: string) {
 }
 export async function actualizarMapa(req: Request, id: string) {
   const idEmp = await empresa(); mapaIdSchema.parse(id);
-  const { version, ...input } = actualizarMapaSchema.parse(await body(req));
+  const { version, ...input } = actualizarMapaSchema.parse(await readMapJson(req));
   checkImages(input, idEmp);
   return prisma.$transaction(async (tx) => {
     const existing = await tx.mapa.findFirst({ where: { idMapa: id, idEmp }, select: { idMapa: true } });

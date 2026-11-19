@@ -4,7 +4,7 @@
 export type MessageTone = "error" | "success" | "progress";
 export type MessageAction = "retry" | "login";
 export type UserMessage = { tone: MessageTone; text: string; action?: MessageAction };
-export type MessageContext = "map-save" | "map-load" | "map-list" | "map-image" | "area-image" | "logo" | "session";
+export type MessageContext = "map-save" | "map-load" | "map-list" | "map-image" | "area-image" | "area-load" | "area-save" | "logo" | "session";
 
 const prefixes: Record<MessageContext, string> = {
   "map-save": "No se pudo guardar el mapa.",
@@ -12,12 +12,14 @@ const prefixes: Record<MessageContext, string> = {
   "map-list": "No se pudo cargar la lista de mapas guardados.",
   "map-image": "No se pudo subir la imagen de fondo.",
   "area-image": "No se pudo preparar la imagen del área.",
+  "area-load": "No se pudo cargar la información del área.",
+  "area-save": "No se pudo guardar el área.",
   logo: "No se pudo subir el logo.",
   session: "No se pudo verificar tu sesión.",
 };
 
 const imageContexts: MessageContext[] = ["map-image", "area-image", "logo"];
-const mapContexts: MessageContext[] = ["map-save", "map-load", "map-list", "map-image"];
+const mapContexts: MessageContext[] = ["map-save", "map-load", "map-list", "map-image", "area-load", "area-save"];
 
 export const progress = (text: string): UserMessage => ({ tone: "progress", text });
 export const success = (text: string): UserMessage => ({ tone: "success", text });
@@ -43,10 +45,14 @@ function fromStatus(status: number, context: MessageContext): UserMessage {
     case 403:
       return failure(`${prefix} Tu cuenta no tiene permiso para esta acción.`);
     case 404:
+      if (context === "area-load" || context === "area-save")
+        return failure("Esta área ya no existe o fue eliminada del mapa. Vuelve al panel y elige otra.");
       return context === "map-load"
         ? failure("Ese mapa ya no existe o fue eliminado. Elige otro de la lista de mapas guardados.")
         : failure(`${prefix} No encontramos el recurso solicitado. Recarga la página e inténtalo de nuevo.`);
     case 409:
+      if (context === "area-save")
+        return failure("El área cambió desde que la abriste. Recárgala antes de guardar para no sobrescribir otros cambios.");
       return context === "map-save"
         ? failure("El mapa cambió desde que lo abriste. Vuelve a cargarlo antes de guardar para no sobrescribir otros cambios.")
         : failure(`${prefix} Otro cambio se guardó al mismo tiempo. Recarga e inténtalo de nuevo.`);
@@ -61,7 +67,9 @@ function fromStatus(status: number, context: MessageContext): UserMessage {
     case 400:
       return failure(isImage
         ? `${prefix} No pudimos leer el archivo. Prueba con otra imagen PNG, JPG o WebP.`
-        : `${prefix} Hay datos que no son válidos. Revisa el nombre y las figuras e inténtalo de nuevo.`);
+        : context === "area-save"
+          ? `${prefix} Hay datos que no son válidos. Revisa el nombre y la descripción e inténtalo de nuevo.`
+          : `${prefix} Hay datos que no son válidos. Revisa el nombre y las figuras e inténtalo de nuevo.`);
     case 429:
       return failure(`${prefix} Hiciste demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.`);
     default:
