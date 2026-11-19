@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#A9C2B6"/>
+  <path d="M80 370V90h640v280" fill="#A4F4CF" stroke="#315C48" stroke-width="6"/>
+  <rect x="150" y="180" width="200" height="140" rx="8" fill="#688F7D" stroke="#113323" stroke-width="5"/>
+  <rect x="420" y="135" width="220" height="120" rx="6" fill="#A9C2B6" stroke="#315C48" stroke-width="5"/>
+  <path d="M110 370h580M230 370v55m340-55v55M80 90l70 90m570-90-80 45" stroke="#315C48" stroke-width="5"/>
+  <text x="400" y="465" text-anchor="middle" fill="#113323" font-family="sans-serif" font-size="24">Recepción · Imagen de ejemplo</text>
+</svg>
