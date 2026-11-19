@@ -37,7 +37,8 @@ export type PanelModule = {
   id: string; areaId: string; title: string; status: "Publicado" | "Borrador"; content: string;
 };
 export type PanelEvent = {
-  id: string; actor: string; action: "Creación" | "Actualización" | "Consulta";
+  id: string; actor: string;
+  action: "Creación" | "Actualización" | "Consulta" | "Acceso" | "Seguridad" | "Otro";
   entity: string; timestamp: string;
 };
 export type PanelResources = {
