@@ -20,12 +20,14 @@ it("projects an authorized account without exposing database IDs or logo storage
   expect(page.props.identity).toMatchObject({ name: "Cuenta real", company: "Empresa real", role: "Administrador de empresa" });
   expect(JSON.stringify(page.props.identity)).not.toMatch(/private-id|private-company|private-storage-key/);
 });
-it("carga los mapas guardados de la empresa y conserva módulos y actividad de ejemplo", async () => {
+it("carga los mapas guardados de la empresa sin módulos ni actividad de ejemplo", async () => {
   mocks.account.mockResolvedValue({ idAdmin: "private-id", nombreAdmin: "Cuenta real", correoAdmin: "real@example.com", rolAdmin: "ADMIN_EMPRESA", empresa: { idEmp: "private-company", razonSocial: "Empresa real", estadoEmp: "31", municipioEmp: "31050", logo: null } });
   mocks.maps.mockResolvedValue({ maps: [{ id: "mapa-real", name: "Planta real", description: "Mapa guardado · 900 × 600 px", width: 900, height: 600, shapes: [] }], areas: [] });
-  const page = await PanelPage() as ReactElement<{ resources: { maps: unknown[]; modules: unknown[] } }>;
+  const page = await PanelPage() as ReactElement<{ resources: { maps: unknown[]; modules: unknown; events: unknown } }>;
   expect(page.props.resources.maps).toHaveLength(1);
-  expect(page.props.resources.modules.length).toBeGreaterThan(0);
+  expect(page.props.resources.modules).toBeNull();
+  expect(page.props.resources.events).toBeNull();
+  expect(JSON.stringify(page.props.resources)).not.toMatch(/demo-|de ejemplo/i);
   expect(mocks.maps).toHaveBeenCalledWith("private-company");
 });
 it("preserves anonymous redirects, inactive denial and unexpected failures", async () => {
@@ -38,4 +40,11 @@ it("does not authorize preview outside development and never consults account se
   vi.stubEnv("NODE_ENV", "production"); expect(() => PanelPreviewPage()).toThrow("404");
   vi.stubEnv("NODE_ENV", "development"); expect(PanelPreviewPage().props.preview).toBe(true);
   expect(mocks.account).not.toHaveBeenCalled(); vi.unstubAllEnvs();
+});
+it("deja que el error boundary muestre la pantalla de error ante fallos temporales", async () => {
+  mocks.account.mockRejectedValue(new AppError(503, "Servicio no disponible"));
+  await expect(PanelPage()).rejects.toMatchObject({ status: 503 });
+  mocks.account.mockResolvedValue({ idAdmin: "a", nombreAdmin: "Cuenta", correoAdmin: "c@example.com", rolAdmin: "ADMIN_EMPRESA", empresa: { idEmp: "e", razonSocial: "Empresa", estadoEmp: "31", municipioEmp: "31050", logo: null } });
+  mocks.maps.mockRejectedValue(new Error("database down"));
+  await expect(PanelPage()).rejects.toThrow("database down");
 });

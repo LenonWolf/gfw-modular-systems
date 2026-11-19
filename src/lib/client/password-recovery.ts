@@ -33,10 +33,17 @@ export async function enviarCodigo(codigo: string, signal?: AbortSignal): Promis
   const { response, data } = await post("verificar", { codigo }, signal);
   if (response.status === 200 && data.ok === true) return;
   if (response.status === 429) {
-    throw new RecoveryFailure("Demasiados intentos. Inténtalo más tarde.");
+    throw new RecoveryFailure("Hiciste demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.");
   }
   if (response.status === 400 && typeof data.error === "string") {
-    throw new RecoveryFailure(data.error, { reiniciar: data.reiniciar === true, agotado: data.agotado === true });
+    // el texto se redacta aquí: no se muestra el mensaje original de la API
+    const reiniciar = data.reiniciar === true, agotado = data.agotado === true;
+    const mensaje = agotado
+      ? "Se agotaron los intentos. Solicita un código nuevo."
+      : reiniciar
+        ? "Tu solicitud venció. Solicita un código nuevo."
+        : "Código incorrecto o vencido. Revisa el código que te enviamos por correo o solicita uno nuevo.";
+    throw new RecoveryFailure(mensaje, { reiniciar, agotado });
   }
   throw new RecoveryFailure(SIN_SERVICIO);
 }

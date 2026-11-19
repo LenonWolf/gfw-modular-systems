@@ -40,7 +40,7 @@ test("explores maps, linked modules and read-only log without API or web storage
   await page.getByLabel("Acción").selectOption("Creación");
   await expect(page.getByText("Centro de servicios", { exact: true })).toBeVisible();
   await expect(page.getByText("Guía de servicios", { exact: true })).toHaveCount(0);
-  await page.getByLabel("Buscar entidad").fill("inexistente"); await expect(page.getByText(/No hay actividad de ejemplo/)).toBeVisible();
+  await page.getByLabel("Buscar entidad").fill("inexistente"); await expect(page.getByText(/No hay actividad para esta consulta/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Editar|Borrar|Publicar|Guardar|Exportar/ })).toHaveCount(0);
   await page.reload(); await expect(page.getByRole("heading", { name: "Resumen", exact: true })).toBeVisible();
   await section(page, "Mapas y áreas"); await expect(page.getByLabel("Mapa de ejemplo")).toHaveValue("demo-central");

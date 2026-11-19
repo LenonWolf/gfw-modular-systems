@@ -12,6 +12,9 @@ import {
   type FormEvent,
 } from "react";
 import { FaArrowLeft, FaImage, FaTrashCan } from "react-icons/fa6";
+import { StatusMessage } from "@/components/ui/status-message";
+import { failure, messageFor, progress, success } from "@/lib/client/user-messages";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   AREA_DESCRIPTION_MAX_LENGTH,
   AREA_NAME_MAX_LENGTH,
@@ -40,13 +43,15 @@ function SavedAreaInfoClient({ areaId, mapId }: { areaId: string; mapId: string 
   useEffect(() => {
     let active = true;
     void api<SavedArea>(endpoint).then((data) => { if (active) { setRecord(data); setError(""); } }).catch((cause) => {
-      if (active) setError(cause instanceof Error ? cause.message : "No se pudo cargar el área.");
+      if (active) setError(messageFor(cause, "area-load").text);
     });
     return () => { active = false; };
   }, [endpoint, attempt]);
   if (!record) return <div className="mx-auto max-w-5xl px-5 py-10 text-deep">
     <Link href={backHref} className="inline-flex min-h-11 items-center rounded-lg border border-forest px-4 py-2 text-sm hover:bg-mint motion-reduce:transition-none">Volver al panel</Link>
-    {error ? <div className="mt-6"><p role="alert">{error}</p><button type="button" onClick={() => { setError(""); setAttempt((n) => n + 1); }} className="mt-4 min-h-11 rounded-lg bg-forest px-4 py-2 text-mint hover:bg-deep motion-reduce:transition-none">Reintentar</button></div> : <p role="status" className="mt-6">Cargando información del área…</p>}
+    <StatusMessage className="mt-6" message={error ? failure(error) : progress("Cargando información del área…")}>
+      {error && <button type="button" onClick={() => { setError(""); setAttempt((n) => n + 1); }} className="map-feedback-action">Reintentar</button>}
+    </StatusMessage>
   </div>;
   return <AreaInfoForm area={{ id: record.idArea, name: record.nombre, description: record.descripcion, imageDataUrl: record.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(record.imagen)}` : null }}
     backHref={backHref} onSave={async (details) => {
@@ -111,9 +116,12 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
   const [description, setDescription] = useState(area.description);
   const [imageDataUrl, setImageDataUrl] = useState(area.imageDataUrl);
   const [status, setStatus] = useState<SaveStatus>("idle");
+  const [nameError, setNameError] = useState("");
   const [error, setError] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [imageError, setImageError] = useState("");
   const [preparingImage, setPreparingImage] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleImageChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -143,11 +151,14 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError("Escribe un nombre para el área.");
+      setNameError("Escribe un nombre para el área. Por ejemplo, el nombre con el que la identifican tus visitantes.");
+      setError("");
       setStatus("idle");
+      nameInputRef.current?.focus();
       return;
     }
 
+    setNameError("");
     setError("");
     setStatus("saving");
     if (onSave) {
@@ -155,7 +166,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
         const savedImage = await onSave({ name: trimmedName, description: description.trim(), imageDataUrl });
         setImageDataUrl(savedImage); setName(trimmedName); setDescription(description.trim()); setStatus("saved");
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "No se pudo guardar el área."); setStatus("idle");
+        setError(messageFor(cause, "area-save").text); setStatus("idle");
       }
       return;
     }
@@ -245,14 +256,10 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
           <p className="mt-2 text-xs leading-6">
             PNG, JPEG o WebP. Hasta 2 MiB. La imagen se ajusta automáticamente.
           </p>
-          {imageError && (
-            <p
-              role="alert"
-              className="mt-3 rounded-lg border border-deep bg-mint px-3 py-2 text-sm leading-6"
-            >
-              {imageError}
-            </p>
-          )}
+          <StatusMessage
+            message={imageError ? failure(imageError) : null}
+            className="mt-3"
+          />
         </section>
 
         <form
@@ -269,20 +276,30 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
           <label className="mt-6 block text-sm font-medium">
             Nombre del área
             <input
+              ref={nameInputRef}
               type="text"
               value={name}
               disabled={status === "saving" || preparingImage}
               onChange={(event) => {
                 setName(event.target.value);
                 setStatus("idle");
+                setNameError("");
                 setError("");
               }}
               required
               maxLength={AREA_NAME_MAX_LENGTH}
-              className="mt-2 min-h-11 w-full rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep"
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={nameError ? "area-info-name-error" : undefined}
+              className={`mt-2 min-h-11 w-full rounded-lg border bg-sage px-3 py-2 text-sm text-deep ${nameError ? "border-2 border-error-border" : "border-forest"}`}
               placeholder="Ej. Recepción"
             />
           </label>
+          {nameError && (
+            <p id="area-info-name-error" className="field-error" role="alert">
+              <span aria-hidden="true">!</span>
+              {nameError}
+            </p>
+          )}
 
           <label className="mt-5 block text-sm font-medium">
             Descripción
@@ -303,15 +320,14 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
             {description.length}/{AREA_DESCRIPTION_MAX_LENGTH}
           </p>
 
-          {error && (
-            <p
-              role="alert"
-              className="mt-4 rounded-lg border border-deep bg-mint px-3 py-2 text-sm leading-6"
-            >
-              {error}
-              {onReload && <button type="button" onClick={() => { if (window.confirm("Se descartarán los cambios sin guardar. ¿Recargar el área?")) onReload(); }} className="mt-3 block min-h-11 rounded-lg border border-forest px-4 py-2 hover:bg-mint motion-reduce:transition-none">Recargar área</button>}
-            </p>
-          )}
+          <StatusMessage
+            message={error ? failure(error) : status === "saved" ? success(onSave ? "Información guardada." : "Información guardada. Guarda el mapa para confirmar.") : null}
+            className="mt-4"
+          >
+            {error && onReload && <button type="button" onClick={() => setConfirmReload(true)} className="map-feedback-action">Recargar área</button>}
+          </StatusMessage>
+          {onReload && <ConfirmDialog open={confirmReload} title="¿Recargar el área?" description="Se descartarán los cambios sin guardar y se mostrará la versión guardada del área."
+            confirmLabel="Recargar área" onCancel={() => setConfirmReload(false)} onConfirm={() => { setConfirmReload(false); onReload(); }} />}
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
@@ -321,11 +337,6 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
             >
               Guardar
             </button>
-            {status === "saved" && (
-              <p role="status" className="text-sm font-medium">
-                {onSave ? "Información guardada." : "Información guardada. Guarda el mapa para confirmar."}
-              </p>
-            )}
           </div>
         </form>
       </div>

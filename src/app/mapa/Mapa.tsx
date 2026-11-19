@@ -240,7 +240,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(
     null
   );
-  const [fillColor, setFillColor] = useState("#3b82f6");
+  const [fillColor, setFillColor] = useState("#315c48");
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [presetPreview, setPresetPreview] = useState<number[] | null>(null);
@@ -1403,14 +1403,14 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     value: string
   ): { ok: true } | { ok: false; error: string } => {
     const shape = shapes.find((item) => item.id === shapeId);
-    if (!shape) return { ok: false, error: "La figura ya no está disponible." };
+    if (!shape) return { ok: false, error: "La figura ya no existe en el mapa. Cierra este diálogo y selecciona otra." };
 
     const cleanName = value.trim();
     if (!cleanName) return { ok: false, error: "Escribe un nombre para el área." };
 
     if (shape.areaId) {
       if (!getArea(shape.areaId)) {
-        return { ok: false, error: "El área ya no está disponible." };
+        return { ok: false, error: "El área ya no está disponible. Cierra este diálogo y selecciona la figura de nuevo." };
       }
       const result = updateAreaName(shape.areaId, cleanName);
       if (!result.ok) return result;
@@ -1762,11 +1762,11 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
           ← Volver al panel
         </Link>
       </nav>
-      <h1 className="text-4xl font-bold mb-4">Crear Mapa</h1>
+      <h1 className="mb-4 mt-16 text-3xl font-medium tracking-tight sm:mt-4 sm:text-4xl">Editor de mapas</h1>
       
       <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} />
 
-      <div inert={cloudBusy} aria-busy={cloudBusy} className="flex flex-row items-start gap-4">
+      <div inert={cloudBusy} aria-busy={cloudBusy} className="flex w-full max-w-full flex-wrap items-start justify-center gap-4 px-4">
 
       {/* Documentación y atajos */}
       <button
@@ -1774,7 +1774,8 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         className="fixed right-4 top-4 z-20 inline-flex min-h-11 items-center rounded-lg border border-forest bg-sage px-4 py-2 text-sm font-medium text-deep shadow-md transition-colors hover:bg-mint motion-reduce:transition-none"
       >
         
-        {Atajosvisible ? "Cerrar documentación" : "Documentación y atajos"}
+        <span className="hidden sm:inline">{Atajosvisible ? "Cerrar documentación" : "Documentación y atajos"}</span>
+        <span className="sm:hidden">{Atajosvisible ? "Cerrar atajos" : "Atajos"}</span>
         
         <FaSheetPlastic/>
 
@@ -1972,7 +1973,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                         >
                           <Line
                             points={[hinge.x, hinge.y, end.x, end.y]}
-                            stroke="#f8faf9"
+                            stroke="var(--mint)"
                             strokeWidth={6}
                             hitStrokeWidth={18}
                           />
@@ -2581,17 +2582,14 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
               }}
               aria-invalid={Boolean(areaNameError)}
               aria-describedby={areaNameError ? "area-name-error" : undefined}
-              className="mt-2 min-h-11 w-full rounded-lg border border-forest bg-mint px-3 py-2 text-sm text-deep"
+              className={`mt-2 min-h-11 w-full rounded-lg border bg-mint px-3 py-2 text-sm text-deep ${areaNameError ? "border-2 border-error-border" : "border-forest"}`}
               placeholder="Ej. Recepción"
             />
           </label>
 
           {areaNameError && (
-            <p
-              id="area-name-error"
-              role="alert"
-              className="mt-3 rounded-lg border border-deep bg-mint px-3 py-2 text-sm leading-6"
-            >
+            <p id="area-name-error" role="alert" className="field-error">
+              <span aria-hidden="true">!</span>
               {areaNameError}
             </p>
           )}

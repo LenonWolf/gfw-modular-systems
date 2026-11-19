@@ -63,8 +63,21 @@ it("saves description changes in local storage", () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
 
-  expect(screen.getByRole("status").textContent).toContain("guardada");
+  expect(screen.getAllByRole("status").map((node) => node.textContent).join(" ")).toContain("guardada");
   expect(getArea(area.id)?.description).toBe("Nueva descripción");
+});
+
+it("muestra el error de nombre junto al campo y lo enfoca", () => {
+  const area = seed("Sala");
+  render(<AreaInfoClient areaId={area.id} />);
+  const input = screen.getByLabelText("Nombre del área") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "   " } });
+  fireEvent.submit(input.closest("form")!);
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  const error = document.getElementById(input.getAttribute("aria-describedby")!);
+  expect(error?.textContent).toMatch(/Escribe un nombre para el área/);
+  expect(document.activeElement).toBe(input);
+  expect(getArea(area.id)?.name).toBe("Sala");
 });
 
 it("shows a safe not-found state for unknown areas", () => {

@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  experimental: {
+    agentUpgrade: "security",
+  },
   async headers() {
     // el flujo de recuperacion no se guarda en cache ni envia la URL como referer
     return [
