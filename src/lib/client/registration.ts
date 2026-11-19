@@ -21,9 +21,9 @@ export async function registerAccount(values: Registration, logo: File | null, s
     throw new RegistrationFailure("Revisa los datos indicados.", fields);
   }
   const messages: Record<number, string> = {
-    400: "Revisa los datos e inténtalo de nuevo.", 403: "No se pudo enviar la solicitud desde este sitio.",
-    409: "No se pudo completar el registro con estos datos.", 413: "El archivo o los datos superan el tamaño permitido.",
-    415: "El formato del archivo no está permitido.",
+    400: "Revisa los datos e inténtalo de nuevo.", 403: "No pudimos enviar el registro. Recarga la página e inténtalo de nuevo.",
+    409: "No se pudo completar el registro con estos datos. Si ya tienes una cuenta, inicia sesión o recupera tu contraseña.", 413: "El logo o los datos superan el tamaño permitido. El logo admite hasta 2 MiB; usa una imagen más ligera.",
+    415: "El formato del logo no es compatible. Usa una imagen PNG, JPEG o WebP.",
   };
   throw new RegistrationFailure(messages[response.status] ?? "El servicio no está disponible. Inténtalo más tarde.");
 }

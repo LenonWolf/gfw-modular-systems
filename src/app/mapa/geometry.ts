@@ -172,6 +172,88 @@ export const pointsWithinRect = (points: number[], rect: Rect) => {
   );
 };
 
+const pointOnSegment = (point: Point, start: Point, end: Point) => {
+  const cross =
+    (point.x - start.x) * (end.y - start.y) -
+    (point.y - start.y) * (end.x - start.x);
+  if (Math.abs(cross) > 1e-7) return false;
+
+  const dot =
+    (point.x - start.x) * (end.x - start.x) +
+    (point.y - start.y) * (end.y - start.y);
+  if (dot < -1e-7) return false;
+
+  const lengthSquared =
+    (end.x - start.x) ** 2 + (end.y - start.y) ** 2;
+  return dot <= lengthSquared + 1e-7;
+};
+
+export const pointInPolygon = (point: Point, points: number[]) => {
+  const count = Math.floor(points.length / 2);
+  if (count < 3) return false;
+
+  let inside = false;
+  for (let index = 0, previous = count - 1; index < count; previous = index++) {
+    const start = {
+      x: points[previous * 2],
+      y: points[previous * 2 + 1],
+    };
+    const end = { x: points[index * 2], y: points[index * 2 + 1] };
+
+    if (pointOnSegment(point, start, end)) return true;
+
+    const intersects =
+      start.y > point.y !== end.y > point.y &&
+      point.x <
+        ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) +
+          start.x;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+};
+
+export const rectInsidePolygon = (rect: Rect, points: number[]) => {
+  if (Math.floor(points.length / 2) < 3) return false;
+
+  const right = rect.x + rect.width;
+  const bottom = rect.y + rect.height;
+  const corners = [
+    { x: rect.x, y: rect.y },
+    { x: right, y: rect.y },
+    { x: right, y: bottom },
+    { x: rect.x, y: bottom },
+  ];
+  if (corners.some((corner) => !pointInPolygon(corner, points))) {
+    return false;
+  }
+  if (
+    !pointInPolygon(
+      { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 },
+      points
+    )
+  ) {
+    return false;
+  }
+
+  const spacing = Math.max(4, Math.min(rect.width, rect.height) / 4);
+  const horizontalSamples = Math.max(1, Math.ceil(rect.width / spacing));
+  const verticalSamples = Math.max(1, Math.ceil(rect.height / spacing));
+
+  for (let index = 0; index <= horizontalSamples; index += 1) {
+    const x = rect.x + (rect.width * index) / horizontalSamples;
+    if (!pointInPolygon({ x, y: rect.y }, points)) return false;
+    if (!pointInPolygon({ x, y: bottom }, points)) return false;
+  }
+
+  for (let index = 0; index <= verticalSamples; index += 1) {
+    const y = rect.y + (rect.height * index) / verticalSamples;
+    if (!pointInPolygon({ x: rect.x, y }, points)) return false;
+    if (!pointInPolygon({ x: right, y }, points)) return false;
+  }
+
+  return true;
+};
+
 export const clampTranslationToBounds = ({
   points,
   dx,
@@ -274,160 +356,38 @@ export const getRotationHandlePosition = (
   return rotatePoint({ x: center.x, y: center.y - radius }, center, rotation);
 };
 
-type AxisSnap = {
-  diff: number;
-  target: number;
-  fromShape: boolean;
-};
+export type ScaleHandle =
+  | "nw" | "n" | "ne"
+  | "e" | "se" | "s"
+  | "sw" | "w";
 
-type SnapOptions = {
-  points: number[];
-  dx: number;
-  dy: number;
-  others: number[][];
-  threshold: number;
-  enabled?: boolean;
-};
-
-export type SnapResult = {
-  dx: number;
-  dy: number;
-  guides: Guide[];
-};
-
-const pickClosest = (
-  current: AxisSnap | null,
-  candidate: AxisSnap
-): AxisSnap => {
-  if (!current || Math.abs(candidate.diff) < Math.abs(current.diff)) {
-    return candidate;
-  }
-  return current;
-};
-
-const findShapeSnap = (
-  moved: Point[],
-  others: number[][],
-  threshold: number,
-  axis: "x" | "y"
-): AxisSnap | null => {
-  let best: AxisSnap | null = null;
-
-  for (const other of others) {
-    for (let i = 0; i < other.length; i += 2) {
-      const target = axis === "x" ? other[i] : other[i + 1];
-
-      for (const point of moved) {
-        const value = axis === "x" ? point.x : point.y;
-        const diff = target - value;
-
-        if (Math.abs(diff) <= threshold) {
-          best = pickClosest(best, { diff, target, fromShape: true });
-        }
-      }
-    }
-  }
-
-  return best;
-};
-
-const findGridSnap = (
-  moved: Point[],
-  threshold: number,
-  axis: "x" | "y"
-): AxisSnap | null => {
-  if (moved.length === 0) return null;
-
-  let sum = 0;
-  for (const point of moved) {
-    sum += axis === "x" ? point.x : point.y;
-  }
-
-  const value = sum / moved.length;
-  const target = Math.round(value / GRID_SIZE) * GRID_SIZE;
-  const diff = target - value;
-
-  if (Math.abs(diff) > threshold) return null;
-
-  return { diff, target, fromShape: false };
-};
-
-const findAxisSnap = (
-  moved: Point[],
-  others: number[][],
-  threshold: number,
-  axis: "x" | "y"
+export const scalePointsFromAnchor = (
+  points: number[],
+  anchor: Point,
+  scaleX: number,
+  scaleY: number
 ) => {
-  return (
-    findShapeSnap(moved, others, threshold, axis) ??
-    findGridSnap(moved, threshold, axis)
-  );
-};
-
-export const snapTranslation = ({
-  points,
-  dx,
-  dy,
-  others,
-  threshold,
-  enabled = true,
-}: SnapOptions): SnapResult => {
-  if (!enabled) {
-    return { dx, dy, guides: [] };
-  }
-
-  const moved: Point[] = [];
+  const next: number[] = [];
   for (let i = 0; i < points.length; i += 2) {
-    moved.push({ x: points[i] + dx, y: points[i + 1] + dy });
+    next.push(
+      anchor.x + (points[i] - anchor.x) * scaleX,
+      anchor.y + (points[i + 1] - anchor.y) * scaleY
+    );
   }
-
-  const snapX = findAxisSnap(moved, others, threshold, "x");
-  const snapY = findAxisSnap(moved, others, threshold, "y");
-
-  const guides: Guide[] = [];
-  if (snapX?.fromShape) {
-    guides.push({ orientation: "v", position: snapX.target });
-  }
-  if (snapY?.fromShape) {
-    guides.push({ orientation: "h", position: snapY.target });
-  }
-
-  return {
-    dx: dx + (snapX?.diff ?? 0),
-    dy: dy + (snapY?.diff ?? 0),
-    guides,
-  };
+  return next;
 };
 
-type SnapVertexOptions = {
-  point: Point;
-  others: number[][];
-  threshold: number;
-  enabled?: boolean;
+export const getScaleHandlePoint = (bounds: Bounds, handle: ScaleHandle): Point => {
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  switch (handle) {
+    case "nw": return { x: bounds.minX, y: bounds.minY };
+    case "n": return { x: cx, y: bounds.minY };
+    case "ne": return { x: bounds.maxX, y: bounds.minY };
+    case "e": return { x: bounds.maxX, y: cy };
+    case "se": return { x: bounds.maxX, y: bounds.maxY };
+    case "s": return { x: cx, y: bounds.maxY };
+    case "sw": return { x: bounds.minX, y: bounds.maxY };
+    case "w": return { x: bounds.minX, y: cy };
+  }
 };
-
-export type SnapVertexResult = Point & { guides: Guide[] };
-
-export const snapVertex = ({
-  point,
-  others,
-  threshold,
-  enabled = true,
-}: SnapVertexOptions): SnapVertexResult => {
-  const result = snapTranslation({
-    points: [point.x, point.y],
-    dx: 0,
-    dy: 0,
-    others,
-    threshold,
-    enabled,
-  });
-
-  return {
-    x: point.x + result.dx,
-    y: point.y + result.dy,
-    guides: result.guides,
-  };
-};
-
-export const snapPoint = snapVertex;

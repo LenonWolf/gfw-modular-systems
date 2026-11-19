@@ -12,6 +12,7 @@ import {
   shapeSnapshot,
   subscribeAreaStorage,
   updateAreaDetails,
+  updateAreaName,
   updateAreaShape,
   upsertArea,
 } from "@/app/mapa/area-storage";
@@ -73,6 +74,18 @@ describe("area local storage", () => {
 
     expect(deleteArea(area.id)).toEqual({ ok: true });
     expect(getArea(area.id)).toBeNull();
+  });
+
+  it("renames an area without touching its details", () => {
+    const area = record();
+    upsertArea({ ...area, description: "Detalle", imageDataUrl: image });
+    expect(updateAreaName(area.id, "  Cocina  ")).toEqual({ ok: true });
+    expect(getArea(area.id)).toMatchObject({
+      name: "Cocina",
+      description: "Detalle",
+      imageDataUrl: image,
+    });
+    expect(updateAreaName("no-existe", "Cocina").ok).toBe(false);
   });
 
   it("rejects invalid names, shapes and image formats before writing", () => {

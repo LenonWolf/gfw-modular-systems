@@ -26,13 +26,13 @@ import { signIn, getSession } from "next-auth/react";
 import { registerAccount, RegistrationFailure } from "@/lib/client/registration";
 
 const subscribe = () => () => {};
-const useHydrated = () =>
+export const useHydrated = () =>
   useSyncExternalStore(
     subscribe,
     () => true,
     () => false,
   );
-const focusFirst = (errors: Errors) =>
+export const focusFirst = (errors: Errors) =>
   requestAnimationFrame(() =>
     document.getElementById(Object.keys(errors)[0])?.focus(),
   );
@@ -48,9 +48,11 @@ const labels: Record<string, string> = {
   contraseniaAdmin: "Contraseña",
   confirmarContrasenia: "Confirmar contraseña",
   logo: "Logo de la empresa",
+  correoRecuperacion: "Correo de tu cuenta",
+  nuevaContrasenia: "Nueva contraseña",
 };
 
-function Field({
+export function Field({
   id,
   value,
   onChange,
@@ -110,7 +112,7 @@ function Field({
         )}
         {type === "password" && (
           <button
-            className="password-toggle absolute right-0 top-0 min-h-11 min-w-16 bg-transparent text-[10px] text-deep underline underline-offset-4"
+            className="password-toggle absolute right-0 top-0 min-h-11 min-w-16 bg-transparent text-xs text-deep underline underline-offset-4"
             type="button"
             aria-label={`${visible ? "Ocultar" : "Mostrar"} ${labels[id].toLowerCase()}`}
             aria-pressed={visible}
@@ -135,7 +137,7 @@ function Field({
   );
 }
 
-function ErrorSummary({ errors }: { errors: Errors }) {
+export function ErrorSummary({ errors }: { errors: Errors }) {
   if (!Object.keys(errors).length) return null;
 
   return (
@@ -160,10 +162,10 @@ function ErrorSummary({ errors }: { errors: Errors }) {
   );
 }
 
-function DemoNote() {
+function FormNote() {
   return (
     <>
-      <p className="demo-note">
+      <p className="form-note">
         <Icon name="shield" />
         <span>Tu acceso es personal. Mantén tu contraseña en privado.</span>
       </p>
@@ -196,7 +198,7 @@ function Result({ registration = false }: { registration?: boolean }) {
   );
 }
 
-export function LoginForm() {
+export function LoginForm({ passwordReset = false }: { passwordReset?: boolean } = {}) {
   const hydrated = useHydrated();
   const router = useRouter();
   const [values, setValues] = useState({
@@ -283,6 +285,12 @@ export function LoginForm() {
       <form noValidate onSubmit={submit}>
         <fieldset disabled={!hydrated || busy} className="form-fields m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">Acceso del administrador</legend>
+          {passwordReset && !requestError && (
+            <div className="success-result" role="status">
+              <span className="success-icon"><Icon name="check" /></span>
+              <div><strong>Contraseña actualizada</strong><p>Inicia sesión con tu nueva contraseña.</p></div>
+            </div>
+          )}
           {requestError && <p className="error-summary" role="alert">{requestError}</p>}
           {submitted && <ErrorSummary errors={errors} />}
           <Field
@@ -305,6 +313,12 @@ export function LoginForm() {
             placeholder="Tu contraseña"
             autoComplete="current-password"
           />
+          <Link
+            href="/recuperar-contrasena"
+            className="-mt-2 mb-2 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4"
+          >
+            ¿Olvidaste tu contraseña?
+          </Link>
           <button
             className="button submit-button"
             type="submit"
@@ -315,7 +329,11 @@ export function LoginForm() {
         </fieldset>
       </form>
       {success && <Result />}
-      <DemoNote />
+      <p className="form-note" id="login-lockout-note">
+        <Icon name="alert" />
+        <span>Por seguridad, después de 5 intentos fallidos el acceso se bloquea durante 15 minutos. Si no recuerdas tu contraseña, recupérala antes de volver a intentarlo.</span>
+      </p>
+      <FormNote />
       <div className="form-bottom-note">
         <span className="line" />
         <span>UNA PLATAFORMA. NUEVAS POSIBILIDADES.</span>
@@ -732,6 +750,8 @@ export function RegistrationForm() {
                 type="button"
                 className="back-button"
                 disabled={busy}
+                // evita que el campo enfocado valide al perder el foco y desplace el botón antes del clic
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setStep(0);
                   setSubmitted(false);
@@ -756,8 +776,21 @@ export function RegistrationForm() {
           </div>
         </fieldset>
       </form>
+      {step === 1 && (
+        <p className="mt-3 text-xs leading-5">
+          Al crear tu cuenta aceptas las{" "}
+          <a href="/condiciones-de-uso" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+            Condiciones de Uso<span className="sr-only"> (se abre en una pestaña nueva)</span>
+          </a>{" "}
+          y el{" "}
+          <a href="/aviso-de-privacidad" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+            Aviso de Privacidad<span className="sr-only"> (se abre en una pestaña nueva)</span>
+          </a>
+          .
+        </p>
+      )}
       {success && <Result registration />}
-      <DemoNote />
+      <FormNote />
     </>
   );
 }

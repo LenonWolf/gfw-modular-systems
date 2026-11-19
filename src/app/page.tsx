@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { Brand, Icon, TerritorialPerspective3D } from "@/components/onboarding/visuals";
 export default function Home() {
   return (
@@ -102,6 +103,7 @@ export default function Home() {
       </main>
       <footer className="site-footer">
         <span>© 2026 SCRE Sistema Modular</span>
+        <LegalLinks />
         <span>TECNOLOGÍA CON PERSPECTIVA.</span>
         <span>
           Morelia, México <span aria-hidden="true">↗</span>

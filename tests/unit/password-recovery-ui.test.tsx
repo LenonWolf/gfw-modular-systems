@@ -1,0 +1,184 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const mocks = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), fetch: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace, refresh: mocks.refresh }),
+}));
+vi.mock("next-auth/react", () => ({ signIn: vi.fn(), getSession: vi.fn(), signOut: vi.fn() }));
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: { children: React.ReactNode; href: string }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}));
+
+import { VerifyCodeForm } from "@/components/password-recovery/verify-code-form";
+import { RequestForm } from "@/components/password-recovery/request-form";
+import { NewPasswordForm } from "@/components/password-recovery/new-password-form";
+import { LoginForm } from "@/components/onboarding/forms";
+
+const respuesta = (status: number, cuerpo: unknown) =>
+  Promise.resolve(new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json" } }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("fetch", mocks.fetch);
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  mocks.fetch.mockImplementation(() => respuesta(200, { ok: true }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const escribirCodigo = (valor: string) =>
+  fireEvent.change(document.getElementById("codigo-verificacion") as HTMLInputElement, { target: { value: valor } });
+
+it("la pantalla de verificacion muestra el correo enmascarado y no ofrece 'no tengo acceso'", () => {
+  render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
+  expect(screen.getByText("a***@empresa.mx")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /Verifica tu identidad/ })).toBeTruthy();
+  expect(screen.queryByText(/no tengo acceso|no tienes acceso|ya no tienes/i)).toBeNull();
+  expect(screen.getByRole("button", { name: "Contactar soporte" })).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Verificar" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("solo permite reenviar tras la espera y la muestra como cuenta regresiva", () => {
+  vi.useFakeTimers();
+  render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
+  const boton = screen.getByRole("button", { name: /Reenviar en 1:00/ }) as HTMLButtonElement;
+  expect(boton.disabled).toBe(true);
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("reenvia el codigo sin enviar el correo (el servidor lo toma de la cookie)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  mocks.fetch.mockImplementation(() => respuesta(202, { ok: true }));
+  render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
+  // cada segundo se programa tras renderizar, por eso se avanza de uno en uno dentro de act
+  for (let i = 0; i < 61; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  const boton = await screen.findByRole("button", { name: "Reenviar código" });
+  fireEvent.click(boton);
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1));
+  const [url, init] = mocks.fetch.mock.calls[0];
+  expect(url).toBe("/api/auth/recuperacion/solicitar");
+  expect(JSON.parse(init.body)).toEqual({});
+  await screen.findByRole("button", { name: /Reenviar en 1:00/ });
+});
+
+it("el panel de soporte muestra el correo de prueba como texto y se cierra con Escape", () => {
+  render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
+  const boton = screen.getByRole("button", { name: "Contactar soporte" });
+  expect(boton.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("l22121300@morelia.tecnm.mx")).toBeNull();
+
+  fireEvent.click(boton);
+  expect(boton.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("l22121300@morelia.tecnm.mx")).toBeTruthy();
+  expect(screen.getByText(/aún no está habilitado/)).toBeTruthy();
+  expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+
+  boton.focus();
+  fireEvent.keyDown(boton, { key: "Escape" });
+  expect(boton.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("l22121300@morelia.tecnm.mx")).toBeNull();
+  expect(document.activeElement).toBe(boton);
+});
+
+it("verifica el codigo y continua a la nueva contraseña", async () => {
+  render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
+  escribirCodigo("123456");
+  const verificar = screen.getByRole("button", { name: "Verificar" }) as HTMLButtonElement;
+  await waitFor(() => expect(verificar.disabled).toBe(false));
+  fireEvent.click(verificar);
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/recuperar-contrasena/nueva"));
+  const [url, init] = mocks.fetch.mock.calls[0];
+  expect(url).toBe("/api/auth/recuperacion/verificar");
+  expect(JSON.parse(init.body)).toEqual({ codigo: "123456" });
+});
+
+it("muestra un error accesible con texto cuando el codigo es incorrecto", async () => {
+  mocks.fetch.mockImplementation(() => respuesta(400, { error: "Código incorrecto o vencido", agotado: false }));
+  render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
+  escribirCodigo("123456");
+  const verificar = screen.getByRole("button", { name: "Verificar" }) as HTMLButtonElement;
+  await waitFor(() => expect(verificar.disabled).toBe(false));
+  fireEvent.click(verificar);
+  const alerta = await screen.findByRole("alert");
+  expect(alerta.textContent).toContain("Código incorrecto o vencido");
+  expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it("deshabilita la verificacion cuando se agotan los intentos", async () => {
+  mocks.fetch.mockImplementation(() =>
+    respuesta(400, { error: "Se agotaron los intentos. Solicita un código nuevo.", agotado: true }),
+  );
+  render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
+  escribirCodigo("123456");
+  const verificar = screen.getByRole("button", { name: "Verificar" }) as HTMLButtonElement;
+  await waitFor(() => expect(verificar.disabled).toBe(false));
+  fireEvent.click(verificar);
+  await screen.findByText(/Se agotaron los intentos/);
+  expect(verificar.disabled).toBe(true);
+});
+
+it("la solicitud valida el correo antes de llamar a la API", async () => {
+  render(<RequestForm />);
+  fireEvent.click(screen.getByRole("button", { name: /Enviar código/ }));
+  await screen.findByText("Ingresa el correo de tu cuenta.");
+  fireEvent.change(screen.getByLabelText("Correo de tu cuenta"), { target: { value: "no-es-correo" } });
+  fireEvent.click(screen.getByRole("button", { name: /Enviar código/ }));
+  await screen.findByText(/Revisa tu correo/);
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("la solicitud envia el correo y continua a la verificacion", async () => {
+  mocks.fetch.mockImplementation(() => respuesta(202, { ok: true }));
+  render(<RequestForm />);
+  fireEvent.change(screen.getByLabelText("Correo de tu cuenta"), { target: { value: "admin@empresa.mx" } });
+  fireEvent.click(screen.getByRole("button", { name: /Enviar código/ }));
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/recuperar-contrasena/verificar"));
+  expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({ correoAdmin: "admin@empresa.mx" });
+});
+
+it("la nueva contraseña exige coincidencia y cumple las reglas del registro", async () => {
+  render(<NewPasswordForm />);
+  fireEvent.change(screen.getByLabelText("Nueva contraseña", { exact: true }), { target: { value: "corta" } });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), { target: { value: "otra" } });
+  fireEvent.click(screen.getByRole("button", { name: /Guardar contraseña/ }));
+  await screen.findByText("Usa al menos 15 caracteres.");
+  expect(screen.getByText("Las contraseñas no coinciden.")).toBeTruthy();
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("guarda la contraseña nueva y dirige a Log-In con el aviso", async () => {
+  const clave = "Una frase nueva de prueba 1!";
+  render(<NewPasswordForm />);
+  fireEvent.change(screen.getByLabelText("Nueva contraseña", { exact: true }), { target: { value: clave } });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), { target: { value: clave } });
+  fireEvent.click(screen.getByRole("button", { name: /Guardar contraseña/ }));
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/log-in?recuperada=1"));
+  expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({ contrasenia: clave, confirmarContrasenia: clave });
+});
+
+it("señala el campo cuando la contraseña es igual a la actual sin pedir otro codigo", async () => {
+  mocks.fetch.mockImplementation(() => respuesta(400, { error: "Datos inválidos", campos: ["contrasenia"], motivo: "igual" }));
+  const clave = "Una frase nueva de prueba 1!";
+  render(<NewPasswordForm />);
+  fireEvent.change(screen.getByLabelText("Nueva contraseña", { exact: true }), { target: { value: clave } });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), { target: { value: clave } });
+  fireEvent.click(screen.getByRole("button", { name: /Guardar contraseña/ }));
+  await screen.findAllByText("Elige una contraseña diferente de la actual.");
+  expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it("Log-In ofrece el enlace de recuperacion y muestra el aviso tras restablecer", () => {
+  const { rerender } = render(<LoginForm />);
+  const enlace = screen.getByRole("link", { name: "¿Olvidaste tu contraseña?" });
+  expect(enlace.getAttribute("href")).toBe("/recuperar-contrasena");
+  expect(screen.queryByText("Contraseña actualizada")).toBeNull();
+  rerender(<LoginForm passwordReset />);
+  expect(screen.getByText("Contraseña actualizada")).toBeTruthy();
+});

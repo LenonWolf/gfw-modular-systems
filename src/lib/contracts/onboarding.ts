@@ -112,7 +112,7 @@ export const passwordSchema = z
   .refine((v) => /\p{Ll}/u.test(v), "Incluye al menos una letra minúscula.")
   .refine((v) => /[0-9]/.test(v), "Incluye al menos un número.")
   .refine((v) => /[\p{P}\p{S}]/u.test(v), "Incluye al menos un símbolo especial, como !, @ o #.");
-const comparable = (value: string) =>
+export const comparable = (value: string) =>
   value.trim().normalize("NFC").toLocaleLowerCase("es-MX");
 export const adminSchema = z
   .object({

@@ -31,7 +31,7 @@ export const areaRecordSchema = z.object({
   id: z.string().min(1).max(100),
   name: z.string().trim().min(1).max(AREA_NAME_MAX_LENGTH),
   description: z.string().max(AREA_DESCRIPTION_MAX_LENGTH),
-  imageDataUrl: imageDataUrlSchema.nullable(),
+  imageDataUrl: z.union([imageDataUrlSchema, z.string().regex(/^\/api\/mapas\/imagen\?path=[a-zA-Z0-9%_.-]+$/)]).nullable(),
   shape: areaShapeSchema,
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
@@ -110,7 +110,7 @@ function writeAreas(areas: AreaRecord[]): AreaStorageResult {
   if (!store) {
     return {
       ok: false,
-      error: "El almacenamiento local no está disponible en este navegador.",
+      error: "Este navegador no permite guardar la información del área. Sal del modo privado o permite guardar datos del sitio e inténtalo de nuevo.",
     };
   }
 
@@ -145,7 +145,7 @@ export function getArea(id: string): AreaRecord | null {
 export function upsertArea(area: AreaRecord): AreaStorageResult {
   const result = areaRecordSchema.safeParse(area);
   if (!result.success) {
-    return { ok: false, error: "Los datos del área no son válidos." };
+    return { ok: false, error: "Los datos del área no son válidos. Revisa el nombre y la descripción e inténtalo de nuevo." };
   }
 
   const areas = readAreas();
@@ -169,11 +169,22 @@ export function updateAreaDetails(
   details: Pick<AreaRecord, "description" | "imageDataUrl" | "name">
 ): AreaStorageResult {
   const area = getArea(id);
-  if (!area) return { ok: false, error: "El área ya no está disponible." };
+  if (!area) return { ok: false, error: "El área ya no está disponible. Vuelve al mapa y ábrela de nuevo." };
 
   return upsertArea({
     ...area,
     ...details,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export function updateAreaName(id: string, name: string): AreaStorageResult {
+  const area = getArea(id);
+  if (!area) return { ok: false, error: "El área ya no está disponible. Vuelve al mapa y ábrela de nuevo." };
+
+  return upsertArea({
+    ...area,
+    name: name.trim(),
     updatedAt: new Date().toISOString(),
   });
 }
@@ -183,7 +194,7 @@ export function updateAreaShape(
   shape: AreaShapeSnapshot
 ): AreaStorageResult {
   const area = getArea(id);
-  if (!area) return { ok: false, error: "El área ya no está disponible." };
+  if (!area) return { ok: false, error: "El área ya no está disponible. Vuelve al mapa y ábrela de nuevo." };
 
   return upsertArea({
     ...area,
