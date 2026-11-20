@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/onboarding/visuals";
 import { PasswordStrength } from "@/components/onboarding/password-strength";
+import { showToast } from "@/components/ui/toast";
 import { validarCrearAdministrador, type RolAsignable } from "@/lib/validation/administradores";
 import type { Errors } from "@/lib/contracts/onboarding";
 import { demoAdmins, type PanelAdmin } from "./panel-data";
@@ -167,6 +168,10 @@ export function AdminCrudSection({
       setContrasenia("");
       setRolAdmin("OPERADOR");
       setSubmitSuccess(`Cuenta creada para ${nuevo.nombreAdmin}.`);
+      showToast({
+        title: "Cuenta creada exitosamente",
+        description: `Cuenta creada para ${nuevo.nombreAdmin}.`,
+      });
       return;
     }
 
@@ -190,6 +195,10 @@ export function AdminCrudSection({
       setContrasenia("");
       setRolAdmin("OPERADOR");
       setSubmitSuccess(`Cuenta creada para ${validation.data.nombreAdmin}.`);
+      showToast({
+        title: "Cuenta creada exitosamente",
+        description: `Cuenta creada para ${validation.data.nombreAdmin}.`,
+      });
     } catch {
       setSubmitError("No pudimos confirmar el registro. Inténtalo de nuevo.");
     } finally {
@@ -203,9 +212,14 @@ export function AdminCrudSection({
 
     if (preview) {
       const removedId = targetToDelete.idAdmin;
+      const removedName = targetToDelete.nombreAdmin;
       setAdmins((prev) => prev.filter((item) => item.idAdmin !== removedId));
       confirmDialog.current?.close?.();
       setTargetToDelete(null);
+      showToast({
+        title: "Integrante eliminado",
+        description: `Se revocó el acceso de ${removedName}.`,
+      });
       return;
     }
 
@@ -221,9 +235,14 @@ export function AdminCrudSection({
         return;
       }
       const removedId = targetToDelete.idAdmin;
+      const removedName = targetToDelete.nombreAdmin;
       setAdmins((prev) => prev.filter((item) => item.idAdmin !== removedId));
       confirmDialog.current?.close?.();
       setTargetToDelete(null);
+      showToast({
+        title: "Integrante eliminado",
+        description: `Se revocó el acceso de ${removedName}.`,
+      });
     } catch {
       setDeleteError("Error de red al intentar eliminar la cuenta.");
     } finally {
