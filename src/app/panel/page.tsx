@@ -34,6 +34,6 @@ export default async function PanelPage({ searchParams }: { searchParams?: Promi
     name: account.nombreAdmin,
     email: account.correoAdmin,
     role: account.rolAdmin === "ADMIN_EMPRESA" ? "Administrador de empresa" : account.rolAdmin === "SUPERADMIN" ? "Superadministrador" : "Operador",
-  }} canManageAdmins={account.rolAdmin === "ADMIN_EMPRESA" || account.rolAdmin === "SUPERADMIN"} resources={{ maps, areas, modules: null, events }} initialMapId={typeof query?.mapa === "string" ? query.mapa : undefined} initialAreaId={typeof query?.area === "string" ? query.area : undefined} sessionAction={<LogoutButton inverse />}
+  }} resources={{ maps, areas, modules: null, events }} initialMapId={typeof query?.mapa === "string" ? query.mapa : undefined} initialAreaId={typeof query?.area === "string" ? query.area : undefined} sessionAction={<LogoutButton inverse />}
     companyLogo={<CompanyLogo name={empresa.razonSocial} available={Boolean(empresa.logo)} />} />;
 }

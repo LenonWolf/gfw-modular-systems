@@ -41,15 +41,6 @@ export type PanelEvent = {
   action: "Creación" | "Actualización" | "Consulta" | "Acceso" | "Seguridad" | "Otro";
   entity: string; timestamp: string;
 };
-export type PanelAdmin = {
-  idAdmin: string;
-  nombreAdmin: string;
-  correoAdmin: string;
-  rolAdmin: "SUPERADMIN" | "ADMIN_EMPRESA" | "OPERADOR";
-  esEncargado: boolean;
-  intentosFallidos?: number;
-  bloqueadoHasta?: string | Date | null;
-};
 export type PanelResources = {
   maps: PanelMap[]; areas: PanelArea[];
   // null: la sección todavía no tiene fuente de datos real; [] significa que no hay registros
@@ -60,23 +51,6 @@ export const previewIdentity: PanelIdentity = {
   company: "Organización de ejemplo", location: "Mérida, Yucatán, México",
   name: "Alex Demo", email: "admin@example.com", role: "Administrador de empresa",
 };
-
-export const demoAdmins: PanelAdmin[] = [
-  {
-    idAdmin: "00000000-0000-4000-8000-000000000001",
-    nombreAdmin: "Alex Demo",
-    correoAdmin: "admin@example.com",
-    rolAdmin: "ADMIN_EMPRESA",
-    esEncargado: true,
-  },
-  {
-    idAdmin: "00000000-0000-4000-8000-000000000002",
-    nombreAdmin: "Valeria Operación",
-    correoAdmin: "operaciones@example.com",
-    rolAdmin: "OPERADOR",
-    esEncargado: false,
-  },
-];
 
 export const demoResources: PanelResources & { modules: PanelModule[]; events: PanelEvent[] } = {
   maps: [
