@@ -145,6 +145,8 @@ describe("verificarCodigo", () => {
     usadoEn: null,
     tokenHash: null,
     intentos: 0,
+    idAdmin: "admin-a",
+    administrador: { idEmp: "emp-a" },
     ...extra,
   });
 
@@ -159,17 +161,20 @@ describe("verificarCodigo", () => {
     expect(await verificarCodigo(flujo, "654321")).toEqual({ ok: false, agotado: false });
     expect(mocks.recUpdateMany).toHaveBeenCalledTimes(1);
     expect(mocks.recUpdateMany.mock.calls[0][0].data).toEqual({ intentos: { increment: 1 } });
+    expect(mocks.audit).toHaveBeenCalledWith({ idEmp: "emp-a", idAdmin: "admin-a", accion: "RECUPERACION_CODIGO_INCORRECTO", entidad: "Administrador" });
   });
 
   it("marca como agotado al llegar al quinto intento fallido", async () => {
     mocks.recFind.mockResolvedValue(registro({ intentos: 4 }));
     expect(await verificarCodigo(flujo, "654321")).toEqual({ ok: false, agotado: true });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ accion: "RECUPERACION_CODIGO_AGOTADO" }));
   });
 
   it("no evalua el codigo cuando ya no quedan intentos", async () => {
     mocks.recFind.mockResolvedValue(registro({ intentos: 5 }));
     mocks.recUpdateMany.mockResolvedValue({ count: 0 });
     expect(await verificarCodigo(flujo, "123456")).toEqual({ ok: false, agotado: true });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ accion: "RECUPERACION_CODIGO_AGOTADO" }));
   });
 
   it("rechaza codigos vencidos, usados o ya canjeados", async () => {
@@ -182,6 +187,7 @@ describe("verificarCodigo", () => {
       expect(await verificarCodigo(flujo, "123456")).toEqual({ ok: false, agotado: false });
     }
     expect(mocks.recUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it("emite un token de un solo uso guardado solo como hash", async () => {
@@ -193,6 +199,7 @@ describe("verificarCodigo", () => {
     expect(guardado.where).toMatchObject({ tokenHash: null, usadoEn: null });
     expect(guardado.data.tokenHash).toBe(hashToken(resultado.token));
     expect(JSON.stringify(guardado.data)).not.toContain(resultado.token);
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it("no emite token si otro verificador canjeo el codigo primero", async () => {
@@ -200,6 +207,21 @@ describe("verificarCodigo", () => {
     mocks.recUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
     expect(await verificarCodigo(flujo, "123456")).toEqual({ ok: false, agotado: false });
   });
+
+  it("nunca guarda el codigo ni el flujo en la bitacora", async () => {
+    mocks.recFind.mockResolvedValue(registro());
+    await verificarCodigo(flujo, "654321");
+    const guardado = JSON.stringify(mocks.audit.mock.calls);
+    expect(guardado).not.toContain("654321");
+    expect(guardado).not.toContain(flujo);
+  });
+
+  it("rechaza el codigo aunque falle la bitacora", async () => {
+    mocks.recFind.mockResolvedValue(registro());
+    mocks.audit.mockRejectedValueOnce(new Error("bitacora caida"));
+    expect(await verificarCodigo(flujo, "654321")).toEqual({ ok: false, agotado: false });
+  });
+
 });
 
 describe("restablecerContrasenia", () => {

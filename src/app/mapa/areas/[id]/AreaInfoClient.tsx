@@ -12,6 +12,7 @@ import {
   type FormEvent,
 } from "react";
 import { FaArrowLeft, FaImage, FaTrashCan } from "react-icons/fa6";
+import { CompassRose } from "@/components/map/compass-rose";
 import { StatusMessage } from "@/components/ui/status-message";
 import { failure, messageFor, progress, success } from "@/lib/client/user-messages";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -218,6 +219,9 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
                 </p>
               </div>
             )}
+            <div className="absolute right-3 top-3 z-10 rounded-full border border-forest bg-deep/90 p-1 shadow-md">
+              <CompassRose size={48} />
+            </div>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">

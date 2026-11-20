@@ -181,4 +181,17 @@ export const authOptions: NextAuthOptions = {
       return session;
     },
   },
+
+  events: {
+    // con JWT, el evento de cierre de sesion trae el token de quien salio
+    async signOut({ token }) {
+      if (!token?.idAdmin || !token?.idEmp) return;
+      try {
+        await registrarBitacora({ idEmp: token.idEmp, idAdmin: token.idAdmin, accion: "CIERRE_SESION", entidad: "Administrador" });
+      } catch {
+        console.error("[BITACORA_ERROR]", { accion: "CIERRE_SESION" });
+      }
+    },
+  },
+  
 };

@@ -122,10 +122,34 @@ export type ResultadoVerificacion =
   | { ok: true; token: string }
   | { ok: false; agotado: boolean };
 
+
+// registra un intento fallido de codigo sin guardar el codigo ni el flujo
+// si la bitacora falla, el intento igual se rechaza (fail-safe)
+async function registrarIntentoCodigo(
+  registro: { idAdmin: string; administrador: { idEmp: string } },
+  accion: string,
+) {
+  try {
+    await registrarBitacora({
+      idEmp: registro.administrador.idEmp,
+      idAdmin: registro.idAdmin,
+      accion,
+      entidad: "Administrador",
+    });
+  } catch {
+    console.error("[BITACORA_ERROR]", { accion });
+  }
+}
+
 export async function verificarCodigo(idFlujo: string, codigo: string): Promise<ResultadoVerificacion> {
   const registro = await prisma.recuperacionContrasenia.findUnique({
     where: { idFlujo },
-    select: { idRec: true, codigoHash: true, expiraEn: true, usadoEn: true, tokenHash: true, intentos: true },
+
+    select: {
+      idRec: true, codigoHash: true, expiraEn: true, usadoEn: true, tokenHash: true, intentos: true,
+      idAdmin: true, administrador: { select: { idEmp: true } },
+    },
+
   });
   const ahora = new Date();
 
@@ -145,9 +169,18 @@ export async function verificarCodigo(idFlujo: string, codigo: string): Promise<
     where: { idRec: registro.idRec, intentos: { lt: MAX_INTENTOS_CODIGO } },
     data: { intentos: { increment: 1 } },
   });
-  if (contado.count !== 1) return { ok: false, agotado: true };
 
-  if (!coincide) return { ok: false, agotado: registro.intentos + 1 >= MAX_INTENTOS_CODIGO };
+  // ya no quedaban intentos: alguien sigue probando con un codigo bloqueado
+  if (contado.count !== 1) {
+    await registrarIntentoCodigo(registro, "RECUPERACION_CODIGO_AGOTADO");
+    return { ok: false, agotado: true };
+  }
+
+  if (!coincide) {
+    const agotado = registro.intentos + 1 >= MAX_INTENTOS_CODIGO;
+    await registrarIntentoCodigo(registro, agotado ? "RECUPERACION_CODIGO_AGOTADO" : "RECUPERACION_CODIGO_INCORRECTO");
+    return { ok: false, agotado };
+  }
 
   const token = generarToken();
   // solo un verificador puede cambiar el estado: el codigo sirve una sola vez
