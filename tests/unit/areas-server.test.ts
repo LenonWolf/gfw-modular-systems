@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ account: vi.fn(), find: vi.fn(), update: vi.fn(), updateMap: vi.fn(), transaction: vi.fn() }));
+const mocks = vi.hoisted(() => ({ account: vi.fn(), find: vi.fn(), update: vi.fn(), updateMap: vi.fn(), transaction: vi.fn(), bitacora: vi.fn() }));
 vi.mock("@/lib/server/session", () => ({ authorizedAccount: mocks.account }));
+vi.mock("@/lib/audit", () => ({ registrarBitacora: mocks.bitacora }));
 vi.mock("@/lib/prisma", () => ({ default: { area: { findFirst: mocks.find }, $transaction: mocks.transaction } }));
 import { obtenerArea, actualizarArea } from "@/lib/server/areas";
 import { mapaResponse } from "@/lib/server/mapas";
@@ -13,7 +14,7 @@ function request(data: unknown, origin = "http://localhost:3000") {
 }
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv("NEXTAUTH_URL", "http://localhost:3000");
-  mocks.account.mockResolvedValue({ empresa: { idEmp: company } });
+  mocks.account.mockResolvedValue({ idAdmin: "admin-sesion", empresa: { idEmp: company } });
   mocks.find.mockResolvedValue(record);
   mocks.updateMap.mockResolvedValue({ count: 1 });
   mocks.update.mockResolvedValue({ ...record, nombre: "Actualizada", figura: { mapa: { idMapa: mapId, version: 3 } } });
@@ -50,4 +51,24 @@ it("rechaza orígenes externos, cambios de geometría y rutas de imágenes ajena
   expect((await mapaResponse(() => actualizarArea(request({ nombre: "Nueva", version: 2, vertices: [] }), mapId, areaId))).status).toBe(400);
   await expect(actualizarArea(request({ nombre: "Nueva", version: 2, imagen: "otra/archivo.webp" }), mapId, areaId)).rejects.toMatchObject({ status: 400 });
   expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it("registra la consulta de un área", async () => {
+  await obtenerArea(mapId, areaId);
+  expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ idEmp: company, idAdmin: "admin-sesion", accion: "AREA_CONSULTADA", entidad: "Area" }));
+});
+
+it("registra la edición con el nombre anterior y los campos que cambiaron", async () => {
+  await actualizarArea(request({ nombre: "Actualizada", descripcion: "Descripción completa", imagen: null, version: 2 }), mapId, areaId);
+  expect(mocks.bitacora).toHaveBeenCalledWith(
+    expect.objectContaining({ accion: "AREA_ACTUALIZADA", idAdmin: "admin-sesion", detalle: expect.objectContaining({ nombre: "Actualizada", nombreAnterior: "Área J", cambios: ["nombre"] }) }),
+    expect.anything(),
+  );
+});
+
+it("registra los intentos fallidos sin registrar un cambio", async () => {
+  mocks.updateMap.mockResolvedValue({ count: 0 });
+  await expect(actualizarArea(request({ nombre: "Vieja", version: 1 }), mapId, areaId)).rejects.toMatchObject({ status: 409 });
+  expect(mocks.bitacora).toHaveBeenCalledTimes(1);
+  expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ accion: "AREA_ACTUALIZACION_FALLIDA", detalle: { idMapa: mapId, idArea: areaId, status: 409 } }));
 });

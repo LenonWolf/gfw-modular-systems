@@ -12,6 +12,7 @@ describe("getLabelLayout", () => {
     );
     expect(layout.visible).toBe(false);
     expect(layout.text).toBe("");
+    expect(layout.lines).toEqual([]);
   });
 
   it("ajusta la etiqueta al texto dentro de una figura grande", () => {
@@ -23,6 +24,7 @@ describe("getLabelLayout", () => {
 
     expect(layout.visible).toBe(true);
     expect(layout.text).toBe("Recepción");
+    expect(layout.lines).toEqual(["Recepción"]);
     expect(layout.width).toBeLessThan(200);
     expect(layout.height).toBeLessThan(200);
     expect(rectInsidePolygon(layout, points)).toBe(true);

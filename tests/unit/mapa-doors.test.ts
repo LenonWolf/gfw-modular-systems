@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   DOOR_MIN_WIDTH,
+  canPlaceDoor,
   createDoor,
   doorArcPath,
   doorsOverlap,
   findDoorTarget,
   getDoorVisual,
   normalizeDoors,
+  resolveDoorPlacement,
 } from "@/app/mapa/doors";
 import type { Door } from "@/app/mapa/types";
 
@@ -100,5 +102,61 @@ describe("normalización de puertas", () => {
     expect(doors).toHaveLength(1);
     expect(doors[0].width).toBe(DOOR_MIN_WIDTH);
     expect(doors[0].offset).toBeLessThanOrEqual(100 - DOOR_MIN_WIDTH);
+  });
+});
+
+describe("colocación flexible de puertas", () => {
+  it("acepta clics cerca del borde con tolerancia", () => {
+    const outside = { x: 0, y: -55 };
+    expect(findDoorTarget(square, outside)).toBeNull();
+
+    const target = findDoorTarget(square, outside, 10);
+    expect(target).not.toBeNull();
+    expect(target!.edge).toBe(0);
+    expect(target!.offset + target!.width / 2).toBeCloseTo(50, 0);
+  });
+
+  it("centra la puerta en la proyección del cursor sobre la arista", () => {
+    const target = findDoorTarget(square, { x: 25, y: -45 })!;
+    expect(target.edge).toBe(0);
+    expect(target.offset + target.width / 2).toBeCloseTo(75, 0);
+  });
+
+  it("detecta solapes al resolver una colocación", () => {
+    const placement = resolveDoorPlacement(
+      [{ id: 1, kind: "square", points: square, doors: [door({ offset: 30, width: 40 })] }],
+      { x: 0, y: -40 }
+    );
+
+    expect(placement.status).toBe("overlap");
+    expect(placement.shapeId).toBe(1);
+  });
+
+  it("avisa cuando solo hay líneas cerca", () => {
+    const placement = resolveDoorPlacement(
+      [{ id: 1, kind: "line", points: [-50, -50, 50, -50] }],
+      { x: 0, y: -45 },
+      10
+    );
+
+    expect(placement.status).toBe("closed-only");
+    expect(placement.target).toBeNull();
+  });
+
+  it("avisa cuando no hay ninguna figura cerrada cerca", () => {
+    const placement = resolveDoorPlacement(
+      [{ id: 1, kind: "square", points: square }],
+      { x: 200, y: 200 },
+      10
+    );
+
+    expect(placement.status).toBe("outside");
+  });
+
+  it("avisa cuando el borde es demasiado corto", () => {
+    const target = findDoorTarget([-3, -3, 3, -3, 3, 3, -3, 3], { x: 0, y: -2 })!;
+    expect(canPlaceDoor([-3, -3, 3, -3, 3, 3, -3, 3], [], target)).toBe(
+      "short-edge"
+    );
   });
 });

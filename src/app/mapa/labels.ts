@@ -23,6 +23,7 @@ export type LabelLayout = {
   fontSize: number;
   maxLines: number;
   text: string;
+  lines: string[];
 };
 
 const HORIZONTAL_PADDING = 7;
@@ -64,6 +65,7 @@ const hiddenLayout = (): LabelLayout => ({
   fontSize: MIN_FONT_SIZE,
   maxLines: 1,
   text: "",
+  lines: [],
 });
 
 const wrapText = (
@@ -159,6 +161,7 @@ const lineLayout = (input: LabelInput, rect: Rect): LabelLayout => {
       fontSize,
       maxLines: 1,
       text,
+      lines: fit.lines,
     };
   }
 
@@ -261,6 +264,7 @@ export const getLabelLayout = (
           fontSize,
           maxLines: fit.lines.length,
           text,
+          lines: fit.lines,
         };
       }
     }
