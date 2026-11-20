@@ -58,7 +58,7 @@ export async function leerJsonAdmin(req: Request): Promise<unknown> {
 export async function verificarLimiteAdmin(
   req: Request,
   idAdmin: string,
-  accion: "crear_admin" | "eliminar_admin",
+  accion: "crear_admin" | "eliminar_admin" | "actualizar_admin",
 ): Promise<void> {
   const ip = ipDe(req);
   const ventanaTs = Math.floor(Date.now() / HORA_MS) * HORA_MS;
@@ -143,6 +143,8 @@ export const GET = conRespuestaSeguraAdmin(async () => {
       correoAdmin: true,
       rolAdmin: true,
       esEncargado: true,
+      intentosFallidos: true,
+      bloqueadoHasta: true,
     },
   });
 
@@ -194,6 +196,8 @@ export const POST = conRespuestaSeguraAdmin(async (req: Request) => {
         correoAdmin: true,
         rolAdmin: true,
         esEncargado: true,
+        intentosFallidos: true,
+        bloqueadoHasta: true,
       },
     });
 

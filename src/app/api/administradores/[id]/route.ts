@@ -4,9 +4,13 @@ import prisma from "@/lib/prisma";
 import { authorizedAccount } from "@/lib/server/session";
 import { registrarBitacora } from "@/lib/audit";
 import { AppError, Errores } from "@/lib/errors";
-import { idAdminSchema } from "@/lib/validation/administradores";
+import {
+  desbloquearAdministradorSchema,
+  idAdminSchema,
+} from "@/lib/validation/administradores";
 import {
   conRespuestaSeguraAdmin,
+  leerJsonAdmin,
   puedeGestionarAdmins,
   verificarLimiteAdmin,
   verificarOrigenAdmin,
@@ -14,6 +18,99 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const PATCH = conRespuestaSeguraAdmin(
+  async (req: Request, context: { params: Promise<{ id: string }> }) => {
+    verificarOrigenAdmin(req);
+
+    const account = await authorizedAccount();
+    if (!account) throw Errores.noAutenticado();
+    if (!puedeGestionarAdmins(account.rolAdmin)) throw Errores.prohibido();
+
+    await verificarLimiteAdmin(req, account.idAdmin, "actualizar_admin");
+
+    const { id } = await context.params;
+    const parsedId = idAdminSchema.safeParse(id);
+    if (!parsedId.success) {
+      throw new AppError(400, "Identificador inválido");
+    }
+
+    if (parsedId.data === account.idAdmin) {
+      throw new AppError(400, "No puedes modificar el bloqueo de tu propia cuenta.");
+    }
+
+    const rawBody = await leerJsonAdmin(req);
+    desbloquearAdministradorSchema.parse(rawBody);
+
+    const objetivo = await prisma.administrador.findFirst({
+      where: {
+        idAdmin: parsedId.data,
+        idEmp: account.empresa.idEmp,
+      },
+      select: {
+        idAdmin: true,
+        nombreAdmin: true,
+        correoAdmin: true,
+        rolAdmin: true,
+        esEncargado: true,
+        intentosFallidos: true,
+        bloqueadoHasta: true,
+      },
+    });
+
+    if (!objetivo) {
+      throw Errores.noEncontrado();
+    }
+
+    if (objetivo.rolAdmin === "SUPERADMIN") {
+      throw Errores.prohibido();
+    }
+
+    if (objetivo.esEncargado) {
+      throw new AppError(
+        403,
+        "No se puede modificar al encargado titular de la empresa.",
+      );
+    }
+
+    const actualizado = await prisma.$transaction(async (tx) => {
+      const admin = await tx.administrador.update({
+        where: { idAdmin: objetivo.idAdmin },
+        data: {
+          intentosFallidos: 0,
+          bloqueadoHasta: null,
+        },
+        select: {
+          idAdmin: true,
+          nombreAdmin: true,
+          correoAdmin: true,
+          rolAdmin: true,
+          esEncargado: true,
+          intentosFallidos: true,
+          bloqueadoHasta: true,
+        },
+      });
+
+      await registrarBitacora(
+        {
+          idEmp: account.empresa.idEmp,
+          idAdmin: account.idAdmin,
+          accion: "DESBLOQUEO_ADMIN",
+          entidad: "Administrador",
+          detalle: {
+            idAdminDesbloqueado: objetivo.idAdmin,
+            rolAdmin: objetivo.rolAdmin,
+          },
+        },
+        tx,
+      );
+
+      return admin;
+    });
+
+    return NextResponse.json({ administrador: actualizado }, { status: 200 });
+  },
+);
 
 export const DELETE = conRespuestaSeguraAdmin(
   async (req: Request, context: { params: Promise<{ id: string }> }) => {

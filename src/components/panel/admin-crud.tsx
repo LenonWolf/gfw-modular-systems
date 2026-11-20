@@ -20,6 +20,12 @@ export function roleLabel(rol: PanelAdmin["rolAdmin"]) {
   return "Operador";
 }
 
+export function estaBloqueado(admin: Pick<PanelAdmin, "bloqueadoHasta">, now = Date.now()) {
+  if (!admin.bloqueadoHasta) return false;
+  const ts = new Date(admin.bloqueadoHasta).getTime();
+  return !Number.isNaN(ts) && ts > now;
+}
+
 const UPPERCASE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const LOWERCASE_CHARS = "abcdefghijkmnopqrstuvwxyz";
 const NUMBER_CHARS = "23456789";
@@ -110,6 +116,7 @@ export function AdminCrudSection({
   const [targetToDelete, setTargetToDelete] = useState<PanelAdmin | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const confirmDialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -326,6 +333,62 @@ export function AdminCrudSection({
     }
   }
 
+  async function handleUnlock(admin: PanelAdmin) {
+    if (unlockingId || !canManage) return;
+    setLoadError("");
+
+    if (preview) {
+      setAdmins((prev) =>
+        prev.map((item) =>
+          item.idAdmin === admin.idAdmin
+            ? { ...item, intentosFallidos: 0, bloqueadoHasta: null }
+            : item,
+        ),
+      );
+      showToast({
+        title: "Cuenta desbloqueada",
+        description: `Se restableció el acceso para ${admin.nombreAdmin}.`,
+      });
+      return;
+    }
+
+    setUnlockingId(admin.idAdmin);
+    try {
+      const res = await fetch(`/api/administradores/${encodeURIComponent(admin.idAdmin)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ accion: "desbloquear" }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoadError(payload.error ?? "No se pudo desbloquear la cuenta.");
+        return;
+      }
+      setAdmins((prev) =>
+        prev.map((item) =>
+          item.idAdmin === admin.idAdmin
+            ? (payload.administrador as PanelAdmin | undefined) ?? {
+                ...item,
+                intentosFallidos: 0,
+                bloqueadoHasta: null,
+              }
+            : item,
+        ),
+      );
+      showToast({
+        title: "Cuenta desbloqueada",
+        description: `Se restableció el acceso para ${admin.nombreAdmin}.`,
+      });
+    } catch {
+      setLoadError("Error de red al intentar desbloquear la cuenta.");
+    } finally {
+      setUnlockingId(null);
+    }
+  }
+
   return (
     <div className="mt-6 grid gap-6">
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
@@ -383,7 +446,9 @@ export function AdminCrudSection({
                 const isSelf =
                   item.idAdmin === currentAdminId ||
                   item.correoAdmin.toLowerCase() === currentEmail.toLowerCase();
-                const canDeleteItem = canManage && !item.esEncargado && !isSelf;
+                const isLocked = estaBloqueado(item);
+                const canModifyItem =
+                  canManage && !item.esEncargado && !isSelf && item.rolAdmin !== "SUPERADMIN";
 
                 return (
                   <li
@@ -406,19 +471,37 @@ export function AdminCrudSection({
                             Tu cuenta
                           </span>
                         )}
+                        {isLocked && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-deep bg-deep px-2.5 py-0.5 text-xs font-medium text-mint">
+                            Bloqueado temporalmente
+                          </span>
+                        )}
                       </div>
                       <p className="mt-1 break-all text-xs leading-6">{item.correoAdmin}</p>
                     </div>
 
-                    {canDeleteItem && (
-                      <button
-                        type="button"
-                        onClick={() => openDeleteModal(item)}
-                        className={control}
-                        aria-label={`Eliminar a ${item.nombreAdmin}`}
-                      >
-                        Eliminar
-                      </button>
+                    {canModifyItem && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isLocked && (
+                          <button
+                            type="button"
+                            disabled={unlockingId === item.idAdmin}
+                            onClick={() => void handleUnlock(item)}
+                            className={control}
+                            aria-label={`Desbloquear a ${item.nombreAdmin}`}
+                          >
+                            {unlockingId === item.idAdmin ? "Desbloqueando…" : "Desbloquear"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openDeleteModal(item)}
+                          className={control}
+                          aria-label={`Eliminar a ${item.nombreAdmin}`}
+                        >
+                          Eliminar
+                        </button>
+                      </div>
                     )}
                   </li>
                 );

@@ -46,6 +46,8 @@ export type PanelAdmin = {
   correoAdmin: string;
   rolAdmin: "SUPERADMIN" | "ADMIN_EMPRESA" | "OPERADOR";
   esEncargado: boolean;
+  intentosFallidos?: number;
+  bloqueadoHasta?: string | Date | null;
 };
 export type PanelResources = {
   maps: PanelMap[]; areas: PanelArea[];

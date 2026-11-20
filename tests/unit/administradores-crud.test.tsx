@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   findFirst: vi.fn(),
   create: vi.fn(),
+  update: vi.fn(),
   delete: vi.fn(),
   transaction: vi.fn(),
   hashPassword: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: mocks.findUnique,
       findFirst: mocks.findFirst,
       create: mocks.create,
+      update: mocks.update,
       delete: mocks.delete,
     },
     $transaction: mocks.transaction,
@@ -46,7 +48,7 @@ import {
   POST,
   limpiarMemoriaRateLimitAdmin,
 } from "@/app/api/administradores/route";
-import { DELETE } from "@/app/api/administradores/[id]/route";
+import { DELETE, PATCH } from "@/app/api/administradores/[id]/route";
 import { crearAdministradorSchema, idAdminSchema } from "@/lib/validation/administradores";
 import { passwordSchema } from "@/lib/contracts/onboarding";
 import { AdminCrudSection, generarContraseniaSegura } from "@/components/panel/admin-crud";
@@ -100,6 +102,22 @@ function deleteRequest(id: string, headers: Record<string, string> = {}) {
   });
 }
 
+function patchRequest(
+  id: string,
+  body: unknown = { accion: "desbloquear" },
+  headers: Record<string, string> = {},
+) {
+  return new Request(`${ORIGIN}/api/administradores/${id}`, {
+    method: "PATCH",
+    headers: {
+      origin: ORIGIN,
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("NEXTAUTH_URL", ORIGIN);
@@ -112,6 +130,7 @@ beforeEach(() => {
     cb({
       administrador: {
         create: mocks.create,
+        update: mocks.update,
         delete: mocks.delete,
       },
     }),
@@ -370,6 +389,116 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     const body = await rateLimitedRes.json();
     expect(body.error).toMatch(/Demasiadas solicitudes/i);
   });
+
+  it("PATCH desbloquea manualmente una cuenta bloqueada y aplica defensas de Origin, Content-Type, 4KB, RBAC, IDOR y bitácora", async () => {
+    // 1. Origin inválido -> 403
+    const badOrigin = await PATCH(
+      patchRequest(TARGET_ADMIN_ID, { accion: "desbloquear" }, { origin: "https://evil.example" }),
+      { params: Promise.resolve({ id: TARGET_ADMIN_ID }) },
+    );
+    expect(badOrigin.status).toBe(403);
+    expect(badOrigin.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+
+    // 2. Content-Type inválido -> 415
+    const badType = await PATCH(
+      patchRequest(TARGET_ADMIN_ID, "accion=desbloquear", { "Content-Type": "text/plain" }),
+      { params: Promise.resolve({ id: TARGET_ADMIN_ID }) },
+    );
+    expect(badType.status).toBe(415);
+
+    // 3. Payload > 4 KB -> 413
+    const huge = await PATCH(
+      patchRequest(TARGET_ADMIN_ID, JSON.stringify({ accion: "A".repeat(5000) })),
+      { params: Promise.resolve({ id: TARGET_ADMIN_ID }) },
+    );
+    expect(huge.status).toBe(413);
+
+    // 4. Operador sin permisos -> 403
+    mocks.account.mockResolvedValueOnce(OPERADOR_SESSION);
+    const opForbidden = await PATCH(patchRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(opForbidden.status).toBe(403);
+
+    // 5. Auto-desbloqueo bloqueado -> 400
+    const selfPatch = await PATCH(patchRequest(ADMIN_SESSION.idAdmin), {
+      params: Promise.resolve({ id: ADMIN_SESSION.idAdmin }),
+    });
+    expect(selfPatch.status).toBe(400);
+
+    // 6. Modificación sobre SUPERADMIN o esEncargado bloqueada -> 403
+    mocks.findFirst.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Root",
+      correoAdmin: "root@empresa.com",
+      rolAdmin: "SUPERADMIN",
+      esEncargado: false,
+    });
+    const superPatch = await PATCH(patchRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(superPatch.status).toBe(403);
+
+    mocks.findFirst.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Titular",
+      correoAdmin: "titular@empresa.com",
+      rolAdmin: "ADMIN_EMPRESA",
+      esEncargado: true,
+    });
+    const encargadoPatch = await PATCH(patchRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(encargadoPatch.status).toBe(403);
+
+    // 7. IDOR: cuenta de otra empresa -> 404
+    mocks.findFirst.mockResolvedValueOnce(null);
+    const idorPatch = await PATCH(patchRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(idorPatch.status).toBe(404);
+
+    // 8. Desbloqueo exitoso -> 200, limpia intentosFallidos y bloqueadoHasta y registra DESBLOQUEO_ADMIN
+    mocks.findFirst.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Valeria Bloqueada",
+      correoAdmin: "valeria@empresa.com",
+      rolAdmin: "OPERADOR",
+      esEncargado: false,
+      intentosFallidos: 5,
+      bloqueadoHasta: new Date(Date.now() + 600_000),
+    });
+    mocks.update.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Valeria Bloqueada",
+      correoAdmin: "valeria@empresa.com",
+      rolAdmin: "OPERADOR",
+      esEncargado: false,
+      intentosFallidos: 0,
+      bloqueadoHasta: null,
+    });
+
+    const okPatch = await PATCH(patchRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(okPatch.status).toBe(200);
+    expect(okPatch.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { idAdmin: TARGET_ADMIN_ID },
+        data: { intentosFallidos: 0, bloqueadoHasta: null },
+      }),
+    );
+    expect(mocks.registrarBitacora).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idEmp: ADMIN_SESSION.empresa.idEmp,
+        idAdmin: ADMIN_SESSION.idAdmin,
+        accion: "DESBLOQUEO_ADMIN",
+        entidad: "Administrador",
+      }),
+      expect.anything(),
+    );
+  });
 });
 
 describe("Componente UI AdminCrudSection", () => {
@@ -535,6 +664,66 @@ describe("Componente UI AdminCrudSection", () => {
       expect(writeText).toHaveBeenCalledWith(passwordInput.value);
     });
     await screen.findByText("Contraseña copiada");
+    dismissToast();
+  });
+
+  it("muestra la insignia 'Bloqueado temporalmente' y permite desbloquear manualmente la cuenta con notificación toast", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        administrador: {
+          idAdmin: TARGET_ADMIN_ID,
+          nombreAdmin: "Valeria Operación",
+          correoAdmin: "valeria@empresa.com",
+          rolAdmin: "OPERADOR",
+          esEncargado: false,
+          intentosFallidos: 0,
+          bloqueadoHasta: null,
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    dismissToast();
+
+    const futureDate = new Date(Date.now() + 10 * 60_000).toISOString();
+
+    render(
+      <>
+        <AdminCrudSection
+          currentEmail="titular@empresa.com"
+          currentRole="Administrador de empresa"
+          canManageInitial={true}
+          initialAdmins={[
+            initialAdmins[0]!,
+            {
+              ...initialAdmins[1]!,
+              intentosFallidos: 5,
+              bloqueadoHasta: futureDate,
+            },
+          ]}
+        />
+        <ToastViewport />
+      </>,
+    );
+
+    expect(screen.getByText("Bloqueado temporalmente")).toBeTruthy();
+    const unlockBtn = screen.getByRole("button", { name: "Desbloquear a Valeria Operación" });
+    fireEvent.click(unlockBtn);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/administradores/${TARGET_ADMIN_ID}`,
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ accion: "desbloquear" }),
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Bloqueado temporalmente")).toBeNull();
+    });
+    await screen.findByText("Cuenta desbloqueada");
     dismissToast();
   });
 });

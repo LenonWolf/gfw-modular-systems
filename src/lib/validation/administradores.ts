@@ -32,6 +32,12 @@ export type CrearAdministradorInput = z.output<typeof crearAdministradorSchema>;
 
 export const idAdminSchema = z.string().uuid("Identificador de administrador inválido.");
 
+export const desbloquearAdministradorSchema = z.strictObject({
+  accion: z.literal("desbloquear"),
+});
+
+export type DesbloquearAdministradorInput = z.output<typeof desbloquearAdministradorSchema>;
+
 export function validarCrearAdministrador(input: unknown): {
   success: boolean;
   data?: CrearAdministradorInput;
