@@ -125,6 +125,7 @@ import { failure, success, type UserMessage } from "@/lib/client/user-messages";
 
 const GUIDE_EXTENT = 100000;
 const MARQUEE_MIN_SIZE = 3;
+const SCALE_HANDLES: ScaleHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 const Atajos = `
 Los atajos de teclado disponibles son:
@@ -901,7 +902,6 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const clipboardRef = useRef<{ shapes: Shape[] } | null>(null);
   const pasteOffsetRef = useRef(0);
-  const nextPastePosRef = useRef<Point | null>(null);
   const nodePreviewRef = useRef<{ shapeId: number; edge: number; point: Point } | null>(null);
   const [nodePreview, setNodePreview] = useState<Point | null>(null);
   const scaleDragRef = useRef<{
@@ -1391,10 +1391,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     applySelection([shapeId]);
   };
 
-  const handleScaleDragStart = (handle: ScaleHandle) => {
+  const handleScaleDragStart = useCallback((handle: ScaleHandle, e: Konva.KonvaEventObject<DragEvent>) => {
     const ids = selectedIdsRef.current;
     const selected = shapesRef.current.filter((s) => ids.includes(s.id));
-    const stage = stageRef.current;
+    const stage = e.target.getStage();
     if (!stage || selected.length === 0) return;
     const pointer = stage.getRelativePointerPosition();
     if (!pointer) return;
@@ -1405,11 +1405,11 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     const startDist = Math.max(1, Math.hypot(pointer.x - center.x, pointer.y - center.y));
     const startDir = { x: (pointer.x - center.x) / startDist || 1, y: (pointer.y - center.y) / startDist || 0 };
     scaleDragRef.current = { handle, ids, points, bounds, center, start: pointer, startDist, startDir, snapshot: captureSnapshot(), moved: false };
-  };
+  }, [captureSnapshot]);
 
-  const handleScaleDragMove = (handle: ScaleHandle, e: Konva.KonvaEventObject<DragEvent>) => {
+  const handleScaleDragMove = useCallback((handle: ScaleHandle, e: Konva.KonvaEventObject<DragEvent>) => {
     const origin = scaleDragRef.current;
-    const stage = stageRef.current;
+    const stage = e.target.getStage();
     if (!origin || origin.handle !== handle || !stage) return;
     const pointer = stage.getRelativePointerPosition();
     if (!pointer) return;
@@ -1481,13 +1481,13 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       return { ...s, points: pts, doors: s.doors ? normalizeDoors(s.doors, pts, s.kind) : s.doors };
     }));
     e.target.position(getScaleHandlePoint(getCombinedBounds(Object.values(scaled)), handle));
-  };
+  }, [mapRect]);
 
-  const handleScaleDragEnd = () => {
+  const handleScaleDragEnd = useCallback(() => {
     const origin = scaleDragRef.current;
     if (origin?.moved) pushUndoSnapshot(origin.snapshot);
     scaleDragRef.current = null;
-  };
+  }, [pushUndoSnapshot]);
 
   const addDoorFromPlacement = (
     placement: ReturnType<typeof resolveDoorPlacement>
@@ -2569,9 +2569,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                 />
               )}
 
-              {tool === "select" && selectionBounds && !panMode && ([
-                "nw","n","ne","e","se","s","sw","w"
-              ] as ScaleHandle[]).map((handle) => {
+              {tool === "select" && selectionBounds && !panMode && SCALE_HANDLES.map((handle) => {
                 const p = getScaleHandlePoint(selectionBounds, handle);
                 return (
                   <Rect
@@ -2590,13 +2588,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                       if (c) c.style.cursor = `${handle}-resize`;
                     }}
                     onMouseLeave={(e) => {
-                      if (scaleDragRef.current) return;
                       const c = e.target.getStage()?.container();
                       if (c) c.style.cursor = "default";
                     }}
                     onDragStart={(e) => {
                       e.cancelBubble = true;
-                      handleScaleDragStart(handle);
+                      handleScaleDragStart(handle, e);
                     }}
                     onDragMove={(e) => {
                       e.cancelBubble = true;
