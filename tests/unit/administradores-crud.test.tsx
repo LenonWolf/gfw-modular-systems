@@ -48,7 +48,9 @@ import {
 } from "@/app/api/administradores/route";
 import { DELETE } from "@/app/api/administradores/[id]/route";
 import { crearAdministradorSchema, idAdminSchema } from "@/lib/validation/administradores";
-import { AdminCrudSection } from "@/components/panel/admin-crud";
+import { passwordSchema } from "@/lib/contracts/onboarding";
+import { AdminCrudSection, generarContraseniaSegura } from "@/components/panel/admin-crud";
+import { ToastViewport, dismissToast } from "@/components/ui/toast";
 import type { PanelAdmin } from "@/components/panel/panel-data";
 
 const ORIGIN = "http://localhost:3000";
@@ -468,5 +470,71 @@ describe("Componente UI AdminCrudSection", () => {
 
     expect(screen.getByText(/Tu cuenta tiene permisos de solo lectura/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Eliminar a/ })).toBeNull();
+  });
+
+  it("permite mostrar/ocultar la contraseña inicial, generar una contraseña segura válida y copiarla al portapapeles con toast", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    dismissToast();
+
+    render(
+      <>
+        <AdminCrudSection
+          currentEmail="titular@empresa.com"
+          currentRole="Administrador de empresa"
+          canManageInitial={true}
+          initialAdmins={initialAdmins}
+        />
+        <ToastViewport />
+      </>,
+    );
+
+    const passwordInput = screen.getByLabelText("Contraseña inicial") as HTMLInputElement;
+    expect(passwordInput.type).toBe("password");
+
+    // Botón Mostrar / Ocultar
+    const toggleBtn = screen.getByRole("button", { name: "Mostrar contraseña inicial" });
+    fireEvent.click(toggleBtn);
+    expect(passwordInput.type).toBe("text");
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar contraseña inicial" }));
+    expect(passwordInput.type).toBe("password");
+
+    // Generar contraseña segura y verificar contra passwordSchema
+    fireEvent.change(screen.getByLabelText("Nombre completo"), {
+      target: { value: "Roberto Gómez" },
+    });
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), {
+      target: { value: "roberto@empresa.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generar contraseña segura" }));
+
+    expect(passwordInput.value.length).toBeGreaterThanOrEqual(15);
+    expect(passwordInput.type).toBe("text");
+    expect(passwordSchema.safeParse(passwordInput.value).success).toBe(true);
+    expect(
+      crearAdministradorSchema.safeParse({
+        nombreAdmin: "Roberto Gómez",
+        correoAdmin: "roberto@empresa.com",
+        contrasenia: passwordInput.value,
+        rolAdmin: "OPERADOR",
+      }).success,
+    ).toBe(true);
+
+    // Verifica que 20 ejecuciones consecutivas del generador cumplan siempre passwordSchema
+    for (let i = 0; i < 20; i++) {
+      const sample = generarContraseniaSegura(["Roberto Gómez", "roberto@empresa.com"]);
+      expect(passwordSchema.safeParse(sample).success).toBe(true);
+    }
+
+    // Copiar contraseña al portapapeles y mostrar toast
+    fireEvent.click(screen.getByRole("button", { name: "Copiar contraseña inicial" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(passwordInput.value);
+    });
+    await screen.findByText("Contraseña copiada");
+    dismissToast();
   });
 });

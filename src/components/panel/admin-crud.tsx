@@ -5,7 +5,7 @@ import { Icon } from "@/components/onboarding/visuals";
 import { PasswordStrength } from "@/components/onboarding/password-strength";
 import { showToast } from "@/components/ui/toast";
 import { validarCrearAdministrador, type RolAsignable } from "@/lib/validation/administradores";
-import type { Errors } from "@/lib/contracts/onboarding";
+import { comparable, type Errors } from "@/lib/contracts/onboarding";
 import { demoAdmins, type PanelAdmin } from "./panel-data";
 
 const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
@@ -18,6 +18,53 @@ export function roleLabel(rol: PanelAdmin["rolAdmin"]) {
   if (rol === "SUPERADMIN") return "Superadministrador";
   if (rol === "ADMIN_EMPRESA") return "Administrador de empresa";
   return "Operador";
+}
+
+const UPPERCASE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const LOWERCASE_CHARS = "abcdefghijkmnopqrstuvwxyz";
+const NUMBER_CHARS = "23456789";
+const SYMBOL_CHARS = "!@#$%&*+-=?";
+const ALL_PASSWORD_CHARS =
+  UPPERCASE_CHARS + LOWERCASE_CHARS + NUMBER_CHARS + SYMBOL_CHARS;
+
+function randomIndex(max: number): number {
+  const array = new Uint32Array(1);
+  crypto.getRandomValues(array);
+  return array[0]! % max;
+}
+
+export function generarContraseniaSegura(
+  avoidValues: string[] = [],
+  length = 16,
+): string {
+  const targetLength = Math.max(15, Math.min(length, 32));
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const chars: string[] = [
+      UPPERCASE_CHARS[randomIndex(UPPERCASE_CHARS.length)]!,
+      LOWERCASE_CHARS[randomIndex(LOWERCASE_CHARS.length)]!,
+      NUMBER_CHARS[randomIndex(NUMBER_CHARS.length)]!,
+      SYMBOL_CHARS[randomIndex(SYMBOL_CHARS.length)]!,
+    ];
+
+    while (chars.length < targetLength) {
+      chars.push(ALL_PASSWORD_CHARS[randomIndex(ALL_PASSWORD_CHARS.length)]!);
+    }
+
+    // Fisher-Yates shuffle con CSPRNG
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = randomIndex(i + 1);
+      const temp = chars[i]!;
+      chars[i] = chars[j]!;
+      chars[j] = temp;
+    }
+
+    const candidate = chars.join("");
+    const collides = avoidValues.some(
+      (v) => v.trim() && comparable(v) === comparable(candidate),
+    );
+    if (!collides) return candidate;
+  }
+  return "GfwModular!2026#9";
 }
 
 export function AdminCrudSection({
@@ -54,6 +101,7 @@ export function AdminCrudSection({
   const [correoAdmin, setCorreoAdmin] = useState("");
   const [rolAdmin, setRolAdmin] = useState<RolAsignable>("OPERADOR");
   const [contrasenia, setContrasenia] = useState("");
+  const [mostrarContrasenia, setMostrarContrasenia] = useState(false);
   const [formErrors, setFormErrors] = useState<Errors>({});
   const [submitError, setSubmitError] = useState("");
   const [submitSuccess, setSubmitSuccess] = useState("");
@@ -125,6 +173,34 @@ export function AdminCrudSection({
     confirmDialog.current?.close?.();
     setTargetToDelete(null);
     setDeleteError("");
+  }
+
+  function handleGeneratePassword() {
+    const nueva = generarContraseniaSegura([nombreAdmin, correoAdmin]);
+    setContrasenia(nueva);
+    setMostrarContrasenia(true);
+    setFormErrors((prev) => {
+      if (!prev.contrasenia) return prev;
+      const copy = { ...prev };
+      delete copy.contrasenia;
+      return copy;
+    });
+  }
+
+  async function handleCopyPassword() {
+    if (!contrasenia) return;
+    try {
+      await navigator.clipboard.writeText(contrasenia);
+      showToast({
+        title: "Contraseña copiada",
+        description: "La contraseña inicial se copió al portapapeles.",
+      });
+    } catch {
+      showToast({
+        title: "No se pudo copiar",
+        description: "Copia la contraseña manualmente desde el campo.",
+      });
+    }
   }
 
   async function handleCreate(e: FormEvent) {
@@ -441,19 +517,55 @@ export function AdminCrudSection({
               </div>
 
               <div>
-                <label htmlFor="nuevo-admin-contrasenia" className="block text-sm font-medium">
-                  Contraseña inicial
-                </label>
-                <input
-                  id="nuevo-admin-contrasenia"
-                  type="password"
-                  value={contrasenia}
-                  onChange={(e) => setContrasenia(e.target.value)}
-                  aria-invalid={Boolean(formErrors.contrasenia)}
-                  aria-describedby={formErrors.contrasenia ? "error-nuevo-admin-contrasenia" : "password-strength"}
-                  placeholder="Mínimo 15 caracteres"
-                  className={field}
-                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="nuevo-admin-contrasenia" className="block text-sm font-medium">
+                    Contraseña inicial
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGeneratePassword}
+                      className="inline-flex min-h-9 items-center rounded-lg border border-forest bg-transparent px-3 py-1 text-xs font-medium text-deep transition-colors hover:bg-mint motion-reduce:transition-none"
+                    >
+                      Generar contraseña segura
+                    </button>
+                    {contrasenia && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPassword()}
+                        aria-label="Copiar contraseña inicial"
+                        className="inline-flex min-h-9 items-center rounded-lg border border-forest bg-transparent px-3 py-1 text-xs font-medium text-deep transition-colors hover:bg-mint motion-reduce:transition-none"
+                      >
+                        Copiar
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    id="nuevo-admin-contrasenia"
+                    type={mostrarContrasenia ? "text" : "password"}
+                    value={contrasenia}
+                    onChange={(e) => setContrasenia(e.target.value)}
+                    aria-invalid={Boolean(formErrors.contrasenia)}
+                    aria-describedby={formErrors.contrasenia ? "error-nuevo-admin-contrasenia" : "password-strength"}
+                    placeholder="Mínimo 15 caracteres"
+                    className={`${field} pr-20`}
+                  />
+                  <button
+                    type="button"
+                    aria-label={
+                      mostrarContrasenia
+                        ? "Ocultar contraseña inicial"
+                        : "Mostrar contraseña inicial"
+                    }
+                    aria-pressed={mostrarContrasenia}
+                    onClick={() => setMostrarContrasenia((prev) => !prev)}
+                    className="absolute right-1 top-2 min-h-11 min-w-16 rounded-lg bg-transparent px-2 text-xs font-medium text-deep underline underline-offset-4"
+                  >
+                    {mostrarContrasenia ? "Ocultar" : "Mostrar"}
+                  </button>
+                </div>
                 {formErrors.contrasenia && (
                   <p id="error-nuevo-admin-contrasenia" role="alert" className="mt-1.5 text-xs font-medium text-deep">
                     {formErrors.contrasenia}
