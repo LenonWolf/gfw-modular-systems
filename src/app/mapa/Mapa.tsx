@@ -98,6 +98,11 @@ import {
   getCompassTicks,
 } from "./compass";
 import { unionRejectionMessage, unionShapes } from "./union";
+import { resizeRejectionMessage, resizeShapesToSize } from "./resize";
+import {
+  SelectionSizeControl,
+  type SelectionSizeDraft,
+} from "./selection-size-control";
 import { getShapeColor, withShapeColor } from "./shape-color";
 import {
   COMPASS_STYLE,
@@ -471,6 +476,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   } | null>(null);
   const [doorMessage, setDoorMessage] = useState<UserMessage | null>(null);
   const [unionMessage, setUnionMessage] = useState<UserMessage | null>(null);
+  const [sizeMessage, setSizeMessage] = useState<UserMessage | null>(null);
+  const [sizeDraft, setSizeDraft] = useState<SelectionSizeDraft & { key: string }>({
+    key: "",
+    width: "",
+    height: "",
+  });
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [presetPreview, setPresetPreview] = useState<number[] | null>(null);
@@ -505,6 +516,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     const timer = setTimeout(() => setUnionMessage(null), 4000);
     return () => clearTimeout(timer);
   }, [unionMessage]);
+
+  useEffect(() => {
+    if (!sizeMessage) return;
+    const timer = setTimeout(() => setSizeMessage(null), 4000);
+    return () => clearTimeout(timer);
+  }, [sizeMessage]);
 
   useEffect(() => {
     return subscribeAreaStorage(() => {
@@ -2221,6 +2238,60 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const rotateHandle = rotateCenter
     ? getRotationHandlePosition(selectedPoints, rotateRotation)
     : null;
+  const currentWidth =
+    selectionBounds === null
+      ? null
+      : selectionBounds.maxX - selectionBounds.minX;
+  const currentHeight =
+    selectionBounds === null
+      ? null
+      : selectionBounds.maxY - selectionBounds.minY;
+
+  const sizeKey = `${selectedIds.join(",")}:${currentWidth ?? ""}:${currentHeight ?? ""}`;
+  const currentSizeDraft: SelectionSizeDraft = {
+    width: currentWidth === null ? "" : String(Math.round(currentWidth)),
+    height: currentHeight === null ? "" : String(Math.round(currentHeight)),
+  };
+  const effectiveSizeDraft =
+    sizeDraft.key === sizeKey ? sizeDraft : currentSizeDraft;
+  const updateSizeDraft = useCallback(
+    (draft: SelectionSizeDraft) => setSizeDraft({ ...draft, key: sizeKey }),
+    [sizeKey]
+  );
+
+  const applySize = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const selected = shapesRef.current.filter((shape) =>
+        selectedIdsRef.current.includes(shape.id)
+      );
+      const result = resizeShapesToSize(
+        selected,
+        Number(effectiveSizeDraft.width),
+        Number(effectiveSizeDraft.height),
+        mapRect
+      );
+      if (!result.ok) {
+        setSizeMessage(failure(resizeRejectionMessage(result.reason)));
+        return;
+      }
+
+      const resizedById = new Map(result.shapes.map((shape) => [shape.id, shape]));
+      const next = shapesRef.current.map(
+        (shape) => resizedById.get(shape.id) ?? shape
+      );
+      recordUndo();
+      cacheBeforeArea(next);
+      shapesRef.current = next;
+      setShapes(next);
+      setSizeMessage(
+        success(
+          `Tamaño aplicado: ${Math.round(Number(effectiveSizeDraft.width))} × ${Math.round(Number(effectiveSizeDraft.height))} px.`
+        )
+      );
+    },
+    [cacheBeforeArea, effectiveSizeDraft, mapRect, recordUndo]
+  );
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-sage text-deep py-2">
@@ -2907,6 +2978,20 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <StatusMessage
             message={unionMessage}
+            className="mt-2 max-w-[800px]"
+          />
+
+          <SelectionSizeControl
+            currentWidth={currentWidth}
+            currentHeight={currentHeight}
+            draft={effectiveSizeDraft}
+            disabled={selectedShapes.length === 0}
+            onDraftChange={updateSizeDraft}
+            onSubmit={applySize}
+          />
+
+          <StatusMessage
+            message={sizeMessage}
             className="mt-2 max-w-[800px]"
           />
 
