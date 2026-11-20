@@ -117,6 +117,7 @@ export function AdminCrudSection({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
+  const [changingRoleId, setChangingRoleId] = useState<string | null>(null);
   const confirmDialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -389,6 +390,59 @@ export function AdminCrudSection({
     }
   }
 
+  async function handleChangeRole(admin: PanelAdmin, nuevoRol: RolAsignable) {
+    if (changingRoleId || !canManage || admin.rolAdmin === nuevoRol) return;
+    setLoadError("");
+
+    if (preview) {
+      setAdmins((prev) =>
+        prev.map((item) =>
+          item.idAdmin === admin.idAdmin ? { ...item, rolAdmin: nuevoRol } : item,
+        ),
+      );
+      showToast({
+        title: "Rol actualizado",
+        description: `${admin.nombreAdmin} ahora es ${roleLabel(nuevoRol)}.`,
+      });
+      return;
+    }
+
+    setChangingRoleId(admin.idAdmin);
+    try {
+      const res = await fetch(`/api/administradores/${encodeURIComponent(admin.idAdmin)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ accion: "cambiar_rol", rolAdmin: nuevoRol }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoadError(payload.error ?? "No se pudo actualizar el rol.");
+        return;
+      }
+      setAdmins((prev) =>
+        prev.map((item) =>
+          item.idAdmin === admin.idAdmin
+            ? (payload.administrador as PanelAdmin | undefined) ?? {
+                ...item,
+                rolAdmin: nuevoRol,
+              }
+            : item,
+        ),
+      );
+      showToast({
+        title: "Rol actualizado",
+        description: `${admin.nombreAdmin} ahora es ${roleLabel(nuevoRol)}.`,
+      });
+    } catch {
+      setLoadError("Error de red al intentar actualizar el rol.");
+    } finally {
+      setChangingRoleId(null);
+    }
+  }
+
   return (
     <div className="mt-6 grid gap-6">
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
@@ -482,6 +536,18 @@ export function AdminCrudSection({
 
                     {canModifyItem && (
                       <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Cambiar rol de ${item.nombreAdmin}`}
+                          disabled={changingRoleId === item.idAdmin}
+                          value={item.rolAdmin}
+                          onChange={(e) =>
+                            void handleChangeRole(item, e.target.value as RolAsignable)
+                          }
+                          className="min-h-11 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep"
+                        >
+                          <option value="OPERADOR">Operador</option>
+                          <option value="ADMIN_EMPRESA">Administrador de empresa</option>
+                        </select>
                         {isLocked && (
                           <button
                             type="button"

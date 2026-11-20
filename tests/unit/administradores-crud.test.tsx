@@ -499,6 +499,61 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       expect.anything(),
     );
   });
+
+  it("PATCH permite cambiar el rol entre OPERADOR y ADMIN_EMPRESA, rechaza escalada a SUPERADMIN y registra CAMBIO_ROL_ADMIN", async () => {
+    // 1. Intento de escalar rol a SUPERADMIN -> rechazado por Zod (400)
+    const escalateRes = await PATCH(
+      patchRequest(TARGET_ADMIN_ID, { accion: "cambiar_rol", rolAdmin: "SUPERADMIN" }),
+      { params: Promise.resolve({ id: TARGET_ADMIN_ID }) },
+    );
+    expect(escalateRes.status).toBe(400);
+
+    // 2. Cambio válido de OPERADOR a ADMIN_EMPRESA -> 200 y bitácora CAMBIO_ROL_ADMIN
+    mocks.findFirst.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Valeria Operación",
+      correoAdmin: "valeria@empresa.com",
+      rolAdmin: "OPERADOR",
+      esEncargado: false,
+      intentosFallidos: 0,
+      bloqueadoHasta: null,
+    });
+    mocks.update.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Valeria Operación",
+      correoAdmin: "valeria@empresa.com",
+      rolAdmin: "ADMIN_EMPRESA",
+      esEncargado: false,
+      intentosFallidos: 0,
+      bloqueadoHasta: null,
+    });
+
+    const okRoleRes = await PATCH(
+      patchRequest(TARGET_ADMIN_ID, { accion: "cambiar_rol", rolAdmin: "ADMIN_EMPRESA" }),
+      { params: Promise.resolve({ id: TARGET_ADMIN_ID }) },
+    );
+    expect(okRoleRes.status).toBe(200);
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { idAdmin: TARGET_ADMIN_ID },
+        data: { rolAdmin: "ADMIN_EMPRESA" },
+      }),
+    );
+    expect(mocks.registrarBitacora).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idEmp: ADMIN_SESSION.empresa.idEmp,
+        idAdmin: ADMIN_SESSION.idAdmin,
+        accion: "CAMBIO_ROL_ADMIN",
+        entidad: "Administrador",
+        detalle: {
+          idAdminModificado: TARGET_ADMIN_ID,
+          rolAnterior: "OPERADOR",
+          rolNuevo: "ADMIN_EMPRESA",
+        },
+      }),
+      expect.anything(),
+    );
+  });
 });
 
 describe("Componente UI AdminCrudSection", () => {
@@ -724,6 +779,60 @@ describe("Componente UI AdminCrudSection", () => {
       expect(screen.queryByText("Bloqueado temporalmente")).toBeNull();
     });
     await screen.findByText("Cuenta desbloqueada");
+    dismissToast();
+  });
+
+  it("permite cambiar el rol en vivo de un integrante en la UI y muestra el toast 'Rol actualizado'", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        administrador: {
+          idAdmin: TARGET_ADMIN_ID,
+          nombreAdmin: "Valeria Operación",
+          correoAdmin: "valeria@empresa.com",
+          rolAdmin: "ADMIN_EMPRESA",
+          esEncargado: false,
+          intentosFallidos: 0,
+          bloqueadoHasta: null,
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    dismissToast();
+
+    render(
+      <>
+        <AdminCrudSection
+          currentEmail="titular@empresa.com"
+          currentRole="Administrador de empresa"
+          canManageInitial={true}
+          initialAdmins={initialAdmins}
+        />
+        <ToastViewport />
+      </>,
+    );
+
+    // El titular no tiene selector de cambio de rol; Valeria sí
+    expect(screen.queryByLabelText("Cambiar rol de Admin Titular")).toBeNull();
+    const roleSelect = screen.getByLabelText("Cambiar rol de Valeria Operación") as HTMLSelectElement;
+    expect(roleSelect.value).toBe("OPERADOR");
+
+    fireEvent.change(roleSelect, { target: { value: "ADMIN_EMPRESA" } });
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/administradores/${TARGET_ADMIN_ID}`,
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ accion: "cambiar_rol", rolAdmin: "ADMIN_EMPRESA" }),
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(roleSelect.value).toBe("ADMIN_EMPRESA");
+    });
+    await screen.findByText("Rol actualizado");
     dismissToast();
   });
 });

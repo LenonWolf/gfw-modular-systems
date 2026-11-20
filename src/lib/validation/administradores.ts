@@ -36,7 +36,19 @@ export const desbloquearAdministradorSchema = z.strictObject({
   accion: z.literal("desbloquear"),
 });
 
+export const cambiarRolAdministradorSchema = z.strictObject({
+  accion: z.literal("cambiar_rol"),
+  rolAdmin: rolAsignableSchema,
+});
+
+export const actualizarAdministradorSchema = z.union([
+  desbloquearAdministradorSchema,
+  cambiarRolAdministradorSchema,
+]);
+
 export type DesbloquearAdministradorInput = z.output<typeof desbloquearAdministradorSchema>;
+export type CambiarRolAdministradorInput = z.output<typeof cambiarRolAdministradorSchema>;
+export type ActualizarAdministradorInput = z.output<typeof actualizarAdministradorSchema>;
 
 export function validarCrearAdministrador(input: unknown): {
   success: boolean;

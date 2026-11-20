@@ -5,7 +5,7 @@ import { authorizedAccount } from "@/lib/server/session";
 import { registrarBitacora } from "@/lib/audit";
 import { AppError, Errores } from "@/lib/errors";
 import {
-  desbloquearAdministradorSchema,
+  actualizarAdministradorSchema,
   idAdminSchema,
 } from "@/lib/validation/administradores";
 import {
@@ -36,11 +36,11 @@ export const PATCH = conRespuestaSeguraAdmin(
     }
 
     if (parsedId.data === account.idAdmin) {
-      throw new AppError(400, "No puedes modificar el bloqueo de tu propia cuenta.");
+      throw new AppError(400, "No puedes modificar tu propia cuenta.");
     }
 
     const rawBody = await leerJsonAdmin(req);
-    desbloquearAdministradorSchema.parse(rawBody);
+    const operacion = actualizarAdministradorSchema.parse(rawBody);
 
     const objetivo = await prisma.administrador.findFirst({
       where: {
@@ -74,6 +74,41 @@ export const PATCH = conRespuestaSeguraAdmin(
     }
 
     const actualizado = await prisma.$transaction(async (tx) => {
+      if (operacion.accion === "cambiar_rol") {
+        const admin = await tx.administrador.update({
+          where: { idAdmin: objetivo.idAdmin },
+          data: {
+            rolAdmin: operacion.rolAdmin,
+          },
+          select: {
+            idAdmin: true,
+            nombreAdmin: true,
+            correoAdmin: true,
+            rolAdmin: true,
+            esEncargado: true,
+            intentosFallidos: true,
+            bloqueadoHasta: true,
+          },
+        });
+
+        await registrarBitacora(
+          {
+            idEmp: account.empresa.idEmp,
+            idAdmin: account.idAdmin,
+            accion: "CAMBIO_ROL_ADMIN",
+            entidad: "Administrador",
+            detalle: {
+              idAdminModificado: objetivo.idAdmin,
+              rolAnterior: objetivo.rolAdmin,
+              rolNuevo: operacion.rolAdmin,
+            },
+          },
+          tx,
+        );
+
+        return admin;
+      }
+
       const admin = await tx.administrador.update({
         where: { idAdmin: objetivo.idAdmin },
         data: {
