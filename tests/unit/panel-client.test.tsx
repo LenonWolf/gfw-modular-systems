@@ -92,18 +92,23 @@ it("en la demostracion el logo se queda en la demostracion", () => {
   expect(screen.getByRole("link", { name: /inicio de la demostración del panel/ }).getAttribute("href")).toBe("/preview/panel");
 });
 
-it("muestra los mapas guardados en solo lectura y sus áreas reales", () => {
+it("muestra los mapas guardados en solo lectura, sus áreas reales y las puertas resaltadas", () => {
   const resources: PanelResources = {
     ...demoResources,
-    maps: [{ id: "real", name: "Planta real", description: "Mapa guardado · 900 × 600 px", width: 900, height: 600, shapes: [{ id: "shape-1", kind: "square", points: [10, 10, 100, 10, 100, 100, 10, 100], fill: "#A4F4CF", areaId: "area-real" }] }],
-    areas: [{ id: "area-real", mapId: "real", name: "Recepción real", description: "Área guardada desde el editor.", x: 10, y: 10, width: 90, height: 90 }],
+    maps: [{ id: "real", name: "Planta real", description: "Mapa guardado · 900 × 600 px", width: 900, height: 600, shapes: [{ id: "shape-1", kind: "square", points: [10, 10, 270, 10, 270, 190, 10, 190], fill: "#A4F4CF", areaId: "area-real", doors: [{ id: "door-1", edge: 0, offset: 60, width: 40, swing: 1 }] }] }],
+    areas: [{ id: "area-real", mapId: "real", name: "Recepción real", description: "Área guardada desde el editor.", x: 10, y: 10, width: 260, height: 180 }],
   };
   render(<CompanyPanel identity={previewIdentity} resources={resources} sessionAction={<Link href="/">Cerrar</Link>} companyLogo={<span>OE</span>} />);
   fireEvent.click(screen.getAllByRole("button", { name: /Mapas y áreas/ })[0]);
-  expect(screen.getByRole("group", { name: /Mapa guardado Planta real/ })).toBeTruthy();
+  const svg = screen.getByRole("group", { name: /Mapa guardado Planta real/ });
+  expect(svg).toBeTruthy();
   expect(screen.getByText("Mapa guardado · Solo lectura")).toBeTruthy();
   expect(screen.queryByText("Esquema de ejemplo")).toBeNull();
   expect(screen.getByLabelText("Mapa guardado")).toBeTruthy();
+  expect(within(svg).getByText("Recepción real")).toBeTruthy();
+  const strokes = Array.from(svg.querySelectorAll("line")).map((line) => line.getAttribute("stroke"));
+  expect(strokes).toContain("#113323");
+  expect(strokes).toContain("#A4F4CF");
   fireEvent.click(screen.getByRole("button", { name: /01.*Recepción real/ }));
   expect(screen.getByText("Área guardada desde el editor.")).toBeTruthy();
   expect(screen.getByText("Esta área no tiene módulos vinculados.")).toBeTruthy();

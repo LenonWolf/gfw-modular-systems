@@ -1,5 +1,5 @@
 import type { Point } from "./geometry";
-import type { Door, ShapeKind } from "./types";
+import type { Door, Shape, ShapeKind } from "./types";
 
 export type { Door };
 
@@ -9,6 +9,24 @@ export const DOOR_MAX_WIDTH = 500;
 export const DOOR_MAX_PER_SHAPE = 40;
 
 const EPSILON = 0.5;
+
+export type DoorTarget = { edge: number; offset: number; width: number };
+
+export type DoorPlacementStatus =
+  | "valid"
+  | "outside"
+  | "closed-only"
+  | "short-edge"
+  | "overlap"
+  | "max";
+
+export type DoorPlacement = {
+  shapeId: number | null;
+  target: DoorTarget | null;
+  status: DoorPlacementStatus;
+};
+
+type PlacementShape = Pick<Shape, "id" | "kind" | "points" | "doors">;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
@@ -136,22 +154,37 @@ const pointInPolygon = (point: Point, points: number[]) => {
 
 export const findDoorTarget = (
   points: number[],
-  point: Point
-): { edge: number; offset: number; width: number } | null => {
+  point: Point,
+  tolerance = 0
+): DoorTarget | null => {
   const count = getVertexCount(points);
-  if (count < 3 || !pointInPolygon(point, points)) return null;
+  if (count < 3) return null;
 
-  let best: { edge: number; offset: number; width: number; distance: number } | null =
-    null;
+  const inside = pointInPolygon(point, points);
+  let best: (DoorTarget & { distance: number }) | null = null;
 
   for (let edgeIndex = 0; edgeIndex < count; edgeIndex += 1) {
     const edge = getEdge(points, edgeIndex);
     if (!edge) continue;
+
     const relativeX = point.x - edge.start.x;
     const relativeY = point.y - edge.start.y;
-    const projection = relativeX * edge.dir.x + relativeY * edge.dir.y;
+    const projection = clamp(
+      relativeX * edge.dir.x + relativeY * edge.dir.y,
+      0,
+      edge.length
+    );
+    const projectedX = edge.start.x + edge.dir.x * projection;
+    const projectedY = edge.start.y + edge.dir.y * projection;
+    const perpendicular = Math.hypot(
+      point.x - projectedX,
+      point.y - projectedY
+    );
+
+    if (!inside && perpendicular > tolerance + EPSILON) continue;
+
     const width = Math.min(DOOR_DEFAULT_WIDTH, edge.length);
-    if (width < DOOR_MIN_WIDTH) continue;
+
     const offset = clamp(projection - width / 2, 0, edge.length - width);
     const cx = edge.start.x + edge.dir.x * (offset + width / 2);
     const cy = edge.start.y + edge.dir.y * (offset + width / 2);
@@ -172,16 +205,59 @@ const randomId = () => {
   return `door-${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 };
 
-export const createDoor = (
-  points: number[],
-  target: { edge: number; offset: number; width: number }
-): Door => ({
+export const createDoor = (points: number[], target: DoorTarget): Door => ({
   id: randomId(),
   edge: target.edge,
   offset: target.offset,
   width: target.width,
   swing: 1,
 });
+
+export const canPlaceDoor = (
+  points: number[],
+  doors: Door[],
+  target: DoorTarget
+): Exclude<DoorPlacementStatus, "outside" | "closed-only"> => {
+  const edge = getEdge(points, target.edge);
+  if (!edge || target.width < DOOR_MIN_WIDTH || target.width > edge.length) {
+    return "short-edge";
+  }
+  if (doors.length >= DOOR_MAX_PER_SHAPE) return "max";
+
+  const candidate: Door = { id: "door-preview", ...target, swing: 1 };
+  return doors.some((existing) => doorsOverlap(existing, candidate, points))
+    ? "overlap"
+    : "valid";
+};
+
+export const resolveDoorPlacement = (
+  shapes: readonly PlacementShape[],
+  point: Point,
+  tolerance = 0
+): DoorPlacement => {
+  let hasClosedShape = false;
+
+  for (let index = shapes.length - 1; index >= 0; index -= 1) {
+    const shape = shapes[index];
+    if (shape.kind === "line") continue;
+    hasClosedShape = true;
+
+    const target = findDoorTarget(shape.points, point, tolerance);
+    if (!target) continue;
+
+    return {
+      shapeId: shape.id,
+      target,
+      status: canPlaceDoor(shape.points, shape.doors ?? [], target),
+    };
+  }
+
+  return {
+    shapeId: null,
+    target: null,
+    status: hasClosedShape ? "outside" : "closed-only",
+  };
+};
 
 export const normalizeDoors = (
   value: unknown,

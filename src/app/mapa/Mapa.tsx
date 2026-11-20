@@ -82,13 +82,16 @@ import {
   DOOR_MAX_PER_SHAPE,
   doorArcPath,
   createDoor,
-  doorsOverlap,
-  findDoorTarget,
   getDoorVisual,
   normalizeDoors,
+  resolveDoorPlacement,
   type Door,
+  type DoorPlacementStatus,
+  type DoorTarget,
 } from "./doors";
 import { getLabelLayout } from "./labels";
+import { getShapeColor, withShapeColor } from "./shape-color";
+import { DOOR_STYLE, LABEL_STYLE, MAP_PALETTE } from "./map-visual-style";
 import {
   createHistorySnapshot,
   popHistorySnapshot,
@@ -99,6 +102,8 @@ import type { AreaRecord, Shape, Tool } from "./types";
 import MapControls from "./MapControls";
 import AreaPanel from "./AreaPanel";
 import { cachedWorkspace, cacheWorkspace } from "./cloud";
+import { StatusMessage } from "@/components/ui/status-message";
+import { failure, type UserMessage } from "@/lib/client/user-messages";
 
 const GUIDE_EXTENT = 100000;
 const MARQUEE_MIN_SIZE = 3;
@@ -182,12 +187,145 @@ const toolButtonClass = (active: boolean) =>
       : "bg-forest text-mint hover:bg-deep"
   }`;
 
+const DOOR_HIT_TOLERANCE = 12;
+
+const DOOR_STATUS_MESSAGES: Record<
+  Exclude<DoorPlacementStatus, "valid">,
+  UserMessage
+> = {
+  outside: failure(
+    "No hay una figura cerrada en ese punto. Haz clic dentro de una figura o junto a su borde."
+  ),
+  "closed-only": failure(
+    "Las puertas solo se pueden añadir a figuras cerradas."
+  ),
+  "short-edge": failure(
+    "Ese borde es demasiado corto para una puerta. Prueba en otro tramo."
+  ),
+  overlap: failure(
+    "Ya hay una puerta en ese tramo. Mueve el cursor unos píxeles a lo largo del borde."
+  ),
+  max: failure(`Esta figura ya tiene el máximo de ${DOOR_MAX_PER_SHAPE} puertas.`),
+};
+
+const DOOR_STATUS_HINTS: Record<Exclude<DoorPlacementStatus, "valid">, string> = {
+  outside: "Fuera de una figura cerrada",
+  "closed-only": "Las líneas no admiten puertas",
+  "short-edge": "Borde demasiado corto",
+  overlap: "Ya hay una puerta aquí",
+  max: "Máximo de puertas alcanzado",
+};
+
+type DoorGlyphProps = {
+  points: number[];
+  door: Door;
+  ghost?: boolean;
+  invalid?: boolean;
+  emphasized?: boolean;
+};
+
+function DoorGlyph({
+  points,
+  door,
+  ghost = false,
+  invalid = false,
+  emphasized = false,
+}: DoorGlyphProps) {
+  const visual = getDoorVisual(points, door);
+  if (!visual) return null;
+
+  const { hinge, end, tip, width } = visual;
+  const halo = invalid ? DOOR_STYLE.invalidHalo : DOOR_STYLE.halo;
+  const accent = invalid ? DOOR_STYLE.invalidAccent : DOOR_STYLE.accent;
+  const barWidth = ghost
+    ? emphasized
+      ? DOOR_STYLE.ghostEmphasizedBarWidth
+      : DOOR_STYLE.ghostBarWidth
+    : emphasized
+      ? DOOR_STYLE.emphasizedBarWidth
+      : DOOR_STYLE.barWidth;
+  const arcHaloWidth = ghost
+    ? DOOR_STYLE.ghostArcHaloWidth
+    : DOOR_STYLE.arcHaloWidth;
+  const arcWidth = ghost ? DOOR_STYLE.ghostArcWidth : DOOR_STYLE.arcWidth;
+  const leafHaloWidth = emphasized
+    ? DOOR_STYLE.emphasizedLeafHaloWidth
+    : DOOR_STYLE.leafHaloWidth;
+  const leafWidth = emphasized
+    ? DOOR_STYLE.emphasizedLeafWidth
+    : DOOR_STYLE.leafWidth;
+  const dash = ghost ? [8, 6] : undefined;
+
+  return (
+    <>
+      <Line
+        points={[hinge.x, hinge.y, end.x, end.y]}
+        stroke={halo}
+        strokeWidth={barWidth + DOOR_STYLE.barHaloExtra}
+        lineCap="round"
+        dash={dash}
+        listening={false}
+      />
+      <Line
+        points={[hinge.x, hinge.y, end.x, end.y]}
+        stroke={accent}
+        strokeWidth={barWidth}
+        lineCap="round"
+        dash={dash}
+        hitStrokeWidth={ghost ? 0 : 20}
+        listening={!ghost}
+      />
+      <Path
+        data={doorArcPath(hinge, width, tip, end)}
+        stroke={halo}
+        strokeWidth={arcHaloWidth}
+        listening={false}
+      />
+      <Path
+        data={doorArcPath(hinge, width, tip, end)}
+        stroke={accent}
+        strokeWidth={arcWidth}
+        listening={false}
+      />
+      <Line
+        points={[hinge.x, hinge.y, tip.x, tip.y]}
+        stroke={halo}
+        strokeWidth={leafHaloWidth}
+        lineCap="round"
+        listening={false}
+      />
+      <Line
+        points={[hinge.x, hinge.y, tip.x, tip.y]}
+        stroke={accent}
+        strokeWidth={leafWidth}
+        lineCap="round"
+        listening={false}
+      />
+      <Circle
+        x={hinge.x}
+        y={hinge.y}
+        radius={
+          emphasized ? DOOR_STYLE.emphasizedHingeRadius : DOOR_STYLE.hingeRadius
+        }
+        fill={accent}
+        stroke={halo}
+        strokeWidth={DOOR_STYLE.hingeStrokeWidth}
+        listening={false}
+      />
+    </>
+  );
+}
+
 export default function Mapa() {
 const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const stageRef = useRef<Konva.Stage>(null);
   const gridLayerRef = useRef<Konva.Layer>(null);
   const nextId = useRef(1);
+  const colorEditRef = useRef<{
+    snapshot: MapHistorySnapshot;
+    changed: boolean;
+  } | null>(null);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoDialogRef = useRef<HTMLDialogElement>(null);
   const areaNameInputRef = useRef<HTMLInputElement>(null);
@@ -235,12 +373,19 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   }, [mapSize.height, mapSize.width]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
+  const [hoveredDoorKey, setHoveredDoorKey] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("select");
   const [draftPoints, setDraftPoints] = useState<number[]>([]);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(
     null
   );
-  const [fillColor, setFillColor] = useState("#315c48");
+  const [fillColor, setFillColor] = useState<string>(MAP_PALETTE.forest);
+  const [doorPreview, setDoorPreview] = useState<{
+    shapeId: number;
+    target: DoorTarget;
+    status: DoorPlacementStatus;
+  } | null>(null);
+  const [doorMessage, setDoorMessage] = useState<UserMessage | null>(null);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [presetPreview, setPresetPreview] = useState<number[] | null>(null);
@@ -265,6 +410,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   }, [shapes]);
 
   useEffect(() => {
+    if (!doorMessage) return;
+    const timer = setTimeout(() => setDoorMessage(null), 4000);
+    return () => clearTimeout(timer);
+  }, [doorMessage]);
+
+  useEffect(() => {
     return subscribeAreaStorage(() => {
       setShapes((prev) => {
         let changed = false;
@@ -286,6 +437,15 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     selectedIdsRef.current = next;
     setSelectedIds(next);
     setSelectionRotation(0);
+  }, []);
+
+  const changeTool = useCallback((next: Tool) => {
+    if (next !== "door") {
+      setDoorPreview(null);
+      setDoorMessage(null);
+      setHoveredDoorKey(null);
+    }
+    setTool(next);
   }, []);
 
   const captureSnapshot = useCallback(
@@ -342,9 +502,9 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       setInfoDialogOpen(false);
       setAreaShapeId(null);
       setAreaNameError("");
-      setTool("select");
+      changeTool("select");
     },
-    [applySelection]
+    [applySelection, changeTool]
   );
 
   const undo = useCallback(() => {
@@ -447,6 +607,63 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     );
   };
 
+  const getRawMapPoint = () => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const pointer = stage.getRelativePointerPosition();
+    if (!pointer) return null;
+    return clampPointToRect({ x: pointer.x, y: pointer.y }, mapRect);
+  };
+
+  const getDoorTolerance = () =>
+    DOOR_HIT_TOLERANCE / (stageRef.current?.scaleX() ?? 1);
+
+  const updateDoorPreview = (point: Point | null) => {
+    if (!point || tool !== "door" || panModeRef.current) {
+      setDoorPreview(null);
+      return;
+    }
+
+    const placement = resolveDoorPlacement(
+      shapesRef.current,
+      point,
+      getDoorTolerance()
+    );
+
+    if (!placement.target || placement.shapeId === null) {
+      setDoorPreview(null);
+      if (placement.status === "valid") setDoorMessage(null);
+      return;
+    }
+
+    setDoorPreview({
+      shapeId: placement.shapeId,
+      target: placement.target,
+      status: placement.status,
+    });
+    if (placement.status === "valid") setDoorMessage(null);
+  };
+
+  const beginColorEdit = () => {
+    if (colorEditRef.current || selectedIdsRef.current.length === 0) return;
+    colorEditRef.current = { snapshot: captureSnapshot(), changed: false };
+  };
+
+  const applyColor = (color: string) => {
+    setFillColor(color);
+    if (selectedIdsRef.current.length === 0) return;
+    setShapes((prev) =>
+      withShapeColor(prev, selectedIdsRef.current, color)
+    );
+    if (colorEditRef.current) colorEditRef.current.changed = true;
+  };
+
+  const commitColorEdit = () => {
+    const edit = colorEditRef.current;
+    colorEditRef.current = null;
+    if (edit?.changed) pushUndoSnapshot(edit.snapshot);
+  };
+
   const addPresetShape = (kind: "square" | "triangle", x: number, y: number) => {
     const center = getPresetCenter(kind, x, y, mapRect);
     const points = buildPresetPoints(kind, center.x, center.y);
@@ -456,7 +673,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     setShapes((prev) => [...prev, { id, kind, points, fill: fillColor }]);
     setDraftPoints([]);
     applySelection([id]);
-    setTool("select");
+    changeTool("select");
   };
 
   const addLine = (x1: number, y1: number, x2: number, y2: number) => {
@@ -469,7 +686,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     ]);
     setDraftPoints([]);
     applySelection([id]);
-    setTool("select");
+    changeTool("select");
   };
 
   const finishPolygon = useCallback(
@@ -503,9 +720,9 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       ]);
       setDraftPoints([]);
       applySelection([id]);
-      setTool("select");
+      changeTool("select");
     },
-    [applySelection, fillColor, recordUndo, setDraftPoints, setTool]
+    [applySelection, changeTool, fillColor, recordUndo, setDraftPoints]
   );
 
   const handleDeleteSelected = useCallback(() => {
@@ -1117,38 +1334,52 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     scaleDragRef.current = null;
   };
 
-  const addDoorToShape = (shape: Shape, point: { x: number; y: number }) => {
-    if (shape.kind === "line") return;
-    const target = findDoorTarget(shape.points, point);
-    if (!target) return;
-
-    const doors = shape.doors ?? [];
-    if (doors.length >= DOOR_MAX_PER_SHAPE) return;
-    const door = createDoor(shape.points, target);
-    if (doors.some((existing) => doorsOverlap(existing, door, shape.points))) {
+  const addDoorFromPlacement = (
+    placement: ReturnType<typeof resolveDoorPlacement>
+  ) => {
+    if (!placement.target || placement.shapeId === null) {
+      if (placement.status !== "valid") {
+        setDoorMessage(DOOR_STATUS_MESSAGES[placement.status]);
+      }
       return;
     }
 
-    recordUndo();
-    setShapes((prev) =>
-      prev.map((item) =>
-        item.id === shape.id
-          ? { ...item, doors: [...(item.doors ?? []), door] }
-          : item
-      )
+    if (placement.status !== "valid") {
+      setDoorMessage(DOOR_STATUS_MESSAGES[placement.status]);
+      return;
+    }
+
+    const shape = shapesRef.current.find(
+      (item) => item.id === placement.shapeId
     );
+    if (!shape) return;
+
+    const door = createDoor(shape.points, placement.target);
+    recordUndo();
+    const nextShapes = shapesRef.current.map((item) =>
+      item.id === shape.id
+        ? { ...item, doors: [...(item.doors ?? []), door] }
+        : item
+    );
+    shapesRef.current = nextShapes;
+    setShapes(nextShapes);
     applySelection([shape.id]);
+    setDoorMessage(null);
+    updateDoorPreview(getRawMapPoint());
   };
 
   const removeDoor = (shapeId: number, doorId: string) => {
     recordUndo();
-    setShapes((prev) =>
-      prev.map((shape) =>
-        shape.id === shapeId
-          ? { ...shape, doors: (shape.doors ?? []).filter((door) => door.id !== doorId) }
-          : shape
-      )
+    const nextShapes = shapesRef.current.map((shape) =>
+      shape.id === shapeId
+        ? {
+            ...shape,
+            doors: (shape.doors ?? []).filter((door) => door.id !== doorId),
+          }
+        : shape
     );
+    shapesRef.current = nextShapes;
+    setShapes(nextShapes);
   };
 
   const toggleDoorSwing = (shapeId: number, doorId: string) => {
@@ -1172,19 +1403,17 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const handleStageClick = () => {
     if (tool === "select") return;
 
-    const point = getMapPoint();
-    if (!point) return;
-
     if (tool === "door") {
-      const targetShape = [...shapes]
-        .reverse()
-        .find(
-          (shape) =>
-            shape.kind !== "line" && findDoorTarget(shape.points, point) !== null
-        );
-      if (targetShape) addDoorToShape(targetShape, point);
+      const point = getRawMapPoint();
+      if (!point) return;
+      addDoorFromPlacement(
+        resolveDoorPlacement(shapesRef.current, point, getDoorTolerance())
+      );
       return;
     }
+
+    const point = getMapPoint();
+    if (!point) return;
 
     if (tool === "add-node") {
       const ins = findNodeInsertion(point);
@@ -1248,8 +1477,9 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const handleStageMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (tool !== "select") {
-      const point = getMapPoint();
+      const point = tool === "door" ? getRawMapPoint() : getMapPoint();
       setCursorPos(point);
+      updateDoorPreview(point);
 
       if (point && (tool === "square" || tool === "triangle")) {
         const center = getPresetCenter(
@@ -1673,7 +1903,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         setDraftPoints([]);
         setCursorPos(null);
         setPresetPreview(null);
-        setTool("select");
+        setDoorPreview(null);
+        setDoorMessage(null);
+        colorEditRef.current = null;
+        changeTool("select");
         return;
       }
 
@@ -1729,7 +1962,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, toggleSnap, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor, copySelection, pasteClipboard, scaleSelectionBy]);
+  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, toggleSnap, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor, copySelection, pasteClipboard, scaleSelectionBy, changeTool]);
 
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selectedShapes = shapes.filter((shape) =>
@@ -1737,6 +1970,21 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   );
   const selectedShape =
     selectedId === null ? null : selectedShapes[0] ?? null;
+  const selectedColor =
+    selectedShapes.length > 0
+      ? getShapeColor(selectedShapes[0])
+      : fillColor;
+  const previewShape = doorPreview
+    ? shapes.find((shape) => shape.id === doorPreview.shapeId) ?? null
+    : null;
+  const previewDoor: Door | null = doorPreview
+    ? { id: "door-preview", ...doorPreview.target, swing: 1 }
+    : null;
+  const previewStatus = doorPreview?.status;
+  const doorHint =
+    previewStatus && previewStatus !== "valid"
+      ? DOOR_STATUS_HINTS[previewStatus]
+      : null;
   const selectedPoints = selectedShapes.flatMap((shape) => shape.points);
   const selectionBounds = selectedShapes.length > 0
     ? getCombinedBounds(selectedShapes.map((shape) => shape.points))
@@ -1813,6 +2061,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             onMouseMove={handleStageMouseMove}
             onMouseDown={handleStageMouseDown}
             onMouseUp={handleStageMouseUp}
+            onMouseLeave={() => {
+              setCursorPos(null);
+              setDoorPreview(null);
+            }}
             onDragStart={(e) => {
               if (e.target !== e.target.getStage()) return;
               const container = e.target.getStage()?.container();
@@ -1877,13 +2129,14 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                 const isSelected = selectedIds.includes(shape.id);
                 const isHovered = shape.id === hoveredId;
                 const isLine = shape.kind === "line";
-                const strokeColor = isSelected
-                  ? "#113323"
-                  : isHovered
-                    ? "#688F7D"
-                    : isLine
-                      ? "#315C48"
-                      : undefined;
+                const strokeColor =
+                  !isLine && isSelected
+                    ? MAP_PALETTE.deep
+                    : !isLine && isHovered
+                      ? MAP_PALETTE.green
+                      : isLine
+                        ? getShapeColor(shape)
+                        : undefined;
                 const strokeWidth = isLine
                   ? isSelected
                     ? 6
@@ -1898,11 +2151,13 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                     <Line
                       points={shape.points}
                       closed={shape.kind !== "line"}
-                      fill={shape.kind === "line" ? undefined : shape.fill}
+                      fill={
+                        shape.kind === "line" ? undefined : getShapeColor(shape)
+                      }
                       stroke={strokeColor}
                       strokeWidth={strokeWidth}
                       hitStrokeWidth={20}
-                      shadowColor={isSelected ? "#113323" : undefined}
+                      shadowColor={isSelected ? MAP_PALETTE.deep : undefined}
                       shadowBlur={isSelected ? 8 : 0}
                       listening={tool === "select" && !panMode}
                       draggable={tool === "select" && !panMode}
@@ -1928,33 +2183,42 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                       onDragEnd={handleShapeDragEnd}
                     />
                     {shape.doors?.map((door) => {
-                      const visual = getDoorVisual(shape.points, door);
-                      if (!visual) return null;
-                      const { hinge, end, tip, width } = visual;
+                      const doorKey = `${shape.id}-${door.id}`;
 
                       return (
                         <Group
-                          key={`${shape.id}-${door.id}`}
+                          key={doorKey}
                           listening={(tool === "select" || tool === "door") && !panMode}
                           onMouseDown={(event) => {
                             if (event.evt.button !== 0 || panModeRef.current) return;
-                            event.cancelBubble = true;
                             if (event.evt.altKey) {
+                              event.cancelBubble = true;
                               event.evt.preventDefault();
                               removeDoor(shape.id, door.id);
+                              updateDoorPreview(getRawMapPoint());
                               return;
                             }
+                            if (tool === "door") return;
+                            event.cancelBubble = true;
                             applySelection([shape.id]);
                           }}
                           onMouseEnter={(event) => {
                             if (panModeRef.current || rightPanRef.current) return;
+                            setHoveredDoorKey(doorKey);
                             const container = event.target.getStage()?.container();
-                            if (container) container.style.cursor = "pointer";
+                            if (container) {
+                              container.style.cursor = event.evt.altKey
+                                ? "not-allowed"
+                                : "pointer";
+                            }
                           }}
                           onMouseLeave={(event) => {
                             if (rightPanRef.current) return;
+                            setHoveredDoorKey(null);
                             const container = event.target.getStage()?.container();
-                            if (container) container.style.cursor = panModeRef.current ? "grab" : "default";
+                            if (container) {
+                              container.style.cursor = panModeRef.current ? "grab" : "default";
+                            }
                           }}
                           onDblClick={(event) => {
                             event.cancelBubble = true;
@@ -1969,33 +2233,13 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                             event.cancelBubble = true;
                             if (rightPanMovedRef.current) return;
                             removeDoor(shape.id, door.id);
+                            updateDoorPreview(getRawMapPoint());
                           }}
                         >
-                          <Line
-                            points={[hinge.x, hinge.y, end.x, end.y]}
-                            stroke="var(--mint)"
-                            strokeWidth={6}
-                            hitStrokeWidth={18}
-                          />
-                          <Path
-                            data={doorArcPath(hinge, width, tip, end)}
-                            stroke="#315C48"
-                            strokeWidth={2}
-                            listening={false}
-                          />
-                          <Line
-                            points={[hinge.x, hinge.y, tip.x, tip.y]}
-                            stroke="#315C48"
-                            strokeWidth={3}
-                            hitStrokeWidth={18}
-                            lineCap="round"
-                          />
-                          <Circle
-                            x={hinge.x}
-                            y={hinge.y}
-                            radius={2.5}
-                            fill="#315C48"
-                            listening={false}
+                          <DoorGlyph
+                            points={shape.points}
+                            door={door}
+                            emphasized={hoveredDoorKey === doorKey}
                           />
                         </Group>
                       );
@@ -2043,8 +2287,8 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                     y={p.y - 6}
                     width={12}
                     height={12}
-                    fill="#a4f4cf"
-                    stroke="#113323"
+                    fill={MAP_PALETTE.mint}
+                    stroke={MAP_PALETTE.deep}
                     strokeWidth={2}
                     draggable
                     dragOnTop
@@ -2125,7 +2369,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                     closed
                     fill={fillColor}
                     opacity={0.35}
-                    stroke="#113323"
+                    stroke={MAP_PALETTE.deep}
                     strokeWidth={2}
                     dash={[6, 4]}
                     listening={false}
@@ -2139,7 +2383,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                     cursorPos.x,
                     cursorPos.y,
                   ]}
-                  stroke="#113323"
+                  stroke={MAP_PALETTE.deep}
                   strokeWidth={2}
                   dash={[8, 6]}
                   listening={false}
@@ -2151,10 +2395,19 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                   x={nodePreview.x}
                   y={nodePreview.y}
                   radius={7}
-                  fill="#a4f4cf"
-                  stroke="#113323"
+                  fill={MAP_PALETTE.mint}
+                  stroke={MAP_PALETTE.deep}
                   strokeWidth={2}
                   listening={false}
+                />
+              )}
+
+              {tool === "door" && previewShape && previewDoor && (
+                <DoorGlyph
+                  points={previewShape.points}
+                  door={previewDoor}
+                  ghost
+                  invalid={doorPreview?.status !== "valid"}
                 />
               )}
 
@@ -2167,7 +2420,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                       x={draftPoints[index * 2]}
                       y={draftPoints[index * 2 + 1]}
                       radius={5}
-                      fill="#113323"
+                      fill={MAP_PALETTE.deep}
                       listening={false}
                     />
                   )
@@ -2185,8 +2438,8 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                           x={shape.points[anchor * 2]}
                           y={shape.points[anchor * 2 + 1]}
                           radius={8}
-                          fill="#a4f4cf"
-                          stroke="#113323"
+                          fill={MAP_PALETTE.mint}
+                          stroke={MAP_PALETTE.deep}
                           strokeWidth={2}
                           listening={!panMode}
                           draggable={!panMode}
@@ -2230,7 +2483,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                         rotateHandle.x,
                         rotateHandle.y,
                       ]}
-                      stroke="#315c48"
+                      stroke={MAP_PALETTE.forest}
                       strokeWidth={1.5}
                       dash={[4, 4]}
                       opacity={0.6}
@@ -2240,8 +2493,8 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                       x={rotateHandle.x}
                       y={rotateHandle.y}
                       radius={9}
-                      fill="#a4f4cf"
-                      stroke="#113323"
+                      fill={MAP_PALETTE.mint}
+                      stroke={MAP_PALETTE.deep}
                       strokeWidth={2}
                       listening={!panMode}
                       draggable={!panMode}
@@ -2312,10 +2565,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                     <Rect
                       width={layout.width}
                       height={layout.height}
-                      fill="rgba(164, 244, 207, 0.94)"
-                      stroke="#315C48"
-                      strokeWidth={1}
-                      cornerRadius={6}
+                      fill={LABEL_STYLE.fill}
+                      stroke={LABEL_STYLE.stroke}
+                      strokeWidth={LABEL_STYLE.strokeWidth}
+                      cornerRadius={LABEL_STYLE.radius}
                     />
                     <Text
                       width={layout.width}
@@ -2323,12 +2576,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                       text={layout.text}
                       fontSize={layout.fontSize}
                       fontStyle="bold"
-                      fill="#113323"
+                      fill={LABEL_STYLE.text}
                       align="center"
                       verticalAlign="middle"
                       padding={0}
                       wrap={layout.maxLines > 1 ? "word" : "none"}
-                      lineHeight={1.2}
+                      lineHeight={LABEL_STYLE.lineHeight}
                       listening={false}
                     />
                   </Group>
@@ -2342,7 +2595,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                 y={0}
                 width={mapSize.width}
                 height={mapSize.height}
-                stroke="#315c48"
+                stroke={MAP_PALETTE.forest}
                 strokeWidth={4}
               />
             </Layer>
@@ -2388,13 +2641,30 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                     ? "Haz clic para fijar el inicio de la línea · Esc para cancelar"
                     : "Haz clic para fijar el final de la línea · Esc para cancelar"
                   : tool === "door"
-                    ? "Haz clic sobre una figura cerrada para añadir una puerta en su borde más cercano · Alt+clic sobre una puerta la elimina · Esc para salir"
-                                      : tool === "add-node"
-                    ? "Haz clic sobre una arista para insertar un nodo · Esc para salir"
-: `Haz clic en el mapa para colocar el ${
-                        tool === "square" ? "cuadrado" : "triángulo"
-                      } · Esc para cancelar`}
+                    ? "Haz clic dentro de una figura cerrada o junto a su borde para colocar la puerta · Alt+clic sobre una puerta la elimina · Esc para salir"
+                    : tool === "add-node"
+                      ? "Haz clic sobre una arista para insertar un nodo · Esc para salir"
+                      : `Haz clic en el mapa para colocar el ${
+                          tool === "square" ? "cuadrado" : "triángulo"
+                        } · Esc para cancelar`}
             </p>
+          )}
+
+          {tool === "door" && doorHint && (
+            <p
+              role="status"
+              className="mt-1 flex max-w-[800px] items-center gap-2 rounded-lg border border-error-border bg-error-surface px-3 py-1 text-sm text-error-text"
+            >
+              <span aria-hidden="true">!</span>
+              {doorHint}
+            </p>
+          )}
+
+          {tool === "door" && (
+            <StatusMessage
+              message={doorMessage}
+              className="mt-2 max-w-[800px]"
+            />
           )}
 
           {tool === "select" && (
@@ -2411,7 +2681,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         <div className="flex flex-col gap-2">
           <button
             onClick={() => {
-              setTool("select");
+              changeTool("select");
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "select")}
@@ -2422,7 +2692,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <button
             onClick={() => {
-              setTool("line");
+              changeTool("line");
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "line")}
@@ -2433,7 +2703,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <button
             onClick={() => {
-              setTool("square");
+              changeTool("square");
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "square")}
@@ -2444,7 +2714,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <button
             onClick={() => {
-              setTool("triangle");
+              changeTool("triangle");
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "triangle")}
@@ -2455,7 +2725,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <button
             onClick={() => {
-              setTool("polygon");
+              changeTool("polygon");
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "polygon")}
@@ -2466,7 +2736,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <button
             onClick={() => {
-              setTool("add-node");
+              changeTool("add-node");
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "add-node")}
@@ -2477,7 +2747,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <button
             onClick={() => {
-              setTool("door");
+              changeTool("door");
               setDraftPoints([]);
             }}
             className={toolButtonClass(tool === "door")}
@@ -2521,14 +2791,21 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           <label
             className="flex flex-col items-center gap-1 text-xs"
-            title="Color de relleno de las figuras nuevas"
+            title={
+              selectedIds.length > 0
+                ? "Cambia el color de la selección; sin selección define el color de las figuras nuevas"
+                : "Color de relleno de las figuras nuevas y de trazo de las líneas"
+            }
           >
             <span>Color</span>
             <input
               type="color"
-              value={fillColor}
-              onChange={(e) => setFillColor(e.target.value)}
-              className="h-10 w-16 cursor-pointer rounded border border-forest"
+              value={selectedColor}
+              onFocus={beginColorEdit}
+              onPointerDown={beginColorEdit}
+              onChange={(event) => applyColor(event.target.value)}
+              onBlur={commitColorEdit}
+              className="h-10 w-16 cursor-pointer rounded border border-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-deep"
             />
           </label>
 
