@@ -145,7 +145,6 @@ for(const l of links){let p=l.node,self=false;while(p){if(p.id===frames[l.target
 page.flowStartingPoints=[{nodeId:frames['00'].id,name:'Inicio → Acceso → Perfil → Alta de administrador'},...['A','B','C','D'].map(id=>({nodeId:frames[id].id,name:titles[id]}))];
 const all=section.findAll(()=>true),counts={};for(const n of all)counts[n.type]=(counts[n.type]||0)+1;
 const imageNodes=all.filter(n=>'fills'in n&&Array.isArray(n.fills)&&n.fills.some(p=>p.type==='IMAGE')).map(n=>({id:n.id,name:n.name,type:n.type,width:n.width,height:n.height}));
-const renderedFonts=[...new Set(all.filter(n=>n.type==='TEXT'&&n.visible&&n.opacity>0).flatMap(t=>t.getStyledTextSegments(['fontName']).map(s=>s.fontName.family)))];
 // Old hidden notes may still use Inter; all screen text must match the real app.
 const screenFonts=[...new Set(Object.values(frames).flatMap(f=>f.findAllWithCriteria({types:['TEXT']}).flatMap(t=>t.getStyledTextSegments(['fontName']).map(s=>s.fontName.family))))];
 if(screenFonts.some(f=>f!=='Geist'))throw new Error('Screen font mismatch: '+screenFonts.join(','));

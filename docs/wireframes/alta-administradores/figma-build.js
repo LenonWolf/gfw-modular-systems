@@ -9,7 +9,7 @@ for (const component of [primary,secondary,input]) for(const node of component.f
 }
 fonts.set('regular',{family:'Inter',style:'Regular'}); fonts.set('semibold',{family:'Inter',style:'Semi Bold'});
 await Promise.all([...fonts.values()].map(font=>figma.loadFontAsync(font)));
-const created=[], mutated=[wrapper.id], frames={}, links=[], notes=[];
+const created=[], mutated=[wrapper.id], frames={}, links=[];
 const track=node=>(created.push(node.id),node);
 // Collection helper follows figma-generate-library/scripts/createVariableCollection.js.
 const collection=figma.variables.createVariableCollection('SCRE / Wireframe');
