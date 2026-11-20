@@ -443,6 +443,13 @@ export function AdminCrudSection({
     }
   }
 
+  const hasActiveFilters = searchQuery.trim().length > 0 || roleFilter !== "Todos";
+
+  function clearFilters() {
+    setSearchQuery("");
+    setRoleFilter("Todos");
+  }
+
   return (
     <div className="mt-6 grid gap-6">
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
@@ -459,7 +466,7 @@ export function AdminCrudSection({
             </span>
           </div>
 
-          <div className="mt-5 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(150px,210px)]">
+          <div className="mt-5 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(150px,210px)_auto]">
             <label className="text-sm font-medium">
               Buscar integrante
               <input
@@ -482,7 +489,22 @@ export function AdminCrudSection({
                 <option value="OPERADOR">Operador</option>
               </select>
             </label>
+            <button
+              type="button"
+              disabled={!hasActiveFilters}
+              onClick={clearFilters}
+              className={`${control} disabled:opacity-50`}
+            >
+              Limpiar filtros
+            </button>
           </div>
+
+          {!loading && (
+            <p role="status" className="mt-3 text-xs">
+              Mostrando {filteredAdmins.length} de {admins.length}{" "}
+              {admins.length === 1 ? "integrante" : "integrantes"}
+            </p>
+          )}
 
           {loadError && (
             <p role="alert" className="mt-4 rounded-xl border border-forest bg-mint p-4 text-sm text-deep">
@@ -491,9 +513,30 @@ export function AdminCrudSection({
           )}
 
           {loading ? (
-            <p role="status" className="mt-5 text-sm">
-              Cargando integrantes de la organización…
-            </p>
+            <div
+              role="status"
+              aria-label="Cargando integrantes de la organización"
+              data-testid="admins-skeleton"
+              className="mt-5 divide-y divide-forest/25"
+            >
+              <span className="sr-only">Cargando integrantes de la organización…</span>
+              {[1, 2, 3].map((row) => (
+                <div
+                  key={row}
+                  aria-hidden="true"
+                  className="flex flex-wrap items-center justify-between gap-4 py-4 animate-pulse motion-reduce:animate-none"
+                >
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <span className="h-4 w-36 rounded bg-forest/25" />
+                      <span className="h-5 w-24 rounded-full bg-forest/20" />
+                    </div>
+                    <span className="block h-3 w-48 rounded bg-forest/20" />
+                  </div>
+                  <span className="h-11 w-28 rounded-lg bg-forest/20" />
+                </div>
+              ))}
+            </div>
           ) : filteredAdmins.length ? (
             <ul className="mt-5 divide-y divide-forest/25" aria-label="Lista de cuentas de la empresa">
               {filteredAdmins.map((item) => {
@@ -574,9 +617,18 @@ export function AdminCrudSection({
               })}
             </ul>
           ) : (
-            <p role="status" className="mt-5 rounded-xl border border-dashed border-forest p-6 text-sm leading-7">
-              No se encontraron cuentas con esos criterios de búsqueda.
-            </p>
+            <div role="status" className="mt-5 rounded-xl border border-dashed border-forest p-6 text-sm leading-7">
+              <p>No se encontraron cuentas con esos criterios de búsqueda.</p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className={`${control} mt-3`}
+                >
+                  Restablecer búsqueda y filtros
+                </button>
+              )}
+            </div>
           )}
         </section>
 

@@ -835,4 +835,62 @@ describe("Componente UI AdminCrudSection", () => {
     await screen.findByText("Rol actualizado");
     dismissToast();
   });
+
+  it("muestra skeleton loaders mientras carga, actualiza el contador de resultados y permite limpiar filtros", async () => {
+    let resolveFetch: (value: unknown) => void = () => {};
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AdminCrudSection
+        currentEmail="titular@empresa.com"
+        currentRole="Administrador de empresa"
+        canManageInitial={true}
+      />,
+    );
+
+    // 1. Muestra skeleton loader durante la carga inicial
+    expect(screen.getByTestId("admins-skeleton")).toBeTruthy();
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({
+        administradores: initialAdmins,
+        currentAdminId: ADMIN_SESSION.idAdmin,
+        canManage: true,
+      }),
+    });
+
+    // 2. Al terminar de cargar desaparece el skeleton y muestra el contador total
+    await screen.findByText("Mostrando 2 de 2 integrantes");
+    expect(screen.queryByTestId("admins-skeleton")).toBeNull();
+
+    const clearBtn = screen.getByRole("button", { name: "Limpiar filtros" }) as HTMLButtonElement;
+    expect(clearBtn.disabled).toBe(true);
+
+    // 3. Filtrar por rol OPERADOR -> Mostrando 1 de 2 integrantes
+    fireEvent.change(screen.getByLabelText("Filtrar por rol"), {
+      target: { value: "OPERADOR" },
+    });
+    expect(screen.getByText("Mostrando 1 de 2 integrantes")).toBeTruthy();
+    expect(clearBtn.disabled).toBe(false);
+
+    // 4. Búsqueda sin coincidencias -> muestra botón de restablecer en estado vacío
+    fireEvent.change(screen.getByLabelText("Buscar integrante"), {
+      target: { value: "inexistente-xyz" },
+    });
+    expect(screen.getByText("Mostrando 0 de 2 integrantes")).toBeTruthy();
+    expect(
+      screen.getByText("No se encontraron cuentas con esos criterios de búsqueda."),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Restablecer búsqueda y filtros" }));
+    expect(screen.getByText("Mostrando 2 de 2 integrantes")).toBeTruthy();
+    expect(clearBtn.disabled).toBe(true);
+  });
 });
