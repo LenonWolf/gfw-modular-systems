@@ -893,4 +893,46 @@ describe("Componente UI AdminCrudSection", () => {
     expect(screen.getByText("Mostrando 2 de 2 integrantes")).toBeTruthy();
     expect(clearBtn.disabled).toBe(true);
   });
+
+  it("mueve el foco al botón 'Cancelar' al abrir el modal de baja y devuelve el foco al cancelar o confirmar", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true, idAdmin: TARGET_ADMIN_ID }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    dismissToast();
+
+    render(
+      <AdminCrudSection
+        currentEmail="titular@empresa.com"
+        currentRole="Administrador de empresa"
+        canManageInitial={true}
+        initialAdmins={initialAdmins}
+      />,
+    );
+
+    const deleteBtn = screen.getByRole("button", { name: "Eliminar a Valeria Operación" });
+    deleteBtn.focus();
+    expect(document.activeElement).toBe(deleteBtn);
+
+    // 1. Al abrir el modal, el foco va automáticamente al botón seguro "Cancelar"
+    fireEvent.click(deleteBtn);
+    const cancelBtn = await screen.findByRole("button", { name: "Cancelar" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(cancelBtn);
+    });
+
+    // 2. Al cancelar, el foco regresa al botón "Eliminar a Valeria Operación" que lo abrió
+    fireEvent.click(cancelBtn);
+    expect(document.activeElement).toBe(deleteBtn);
+
+    // 3. Al volver a abrir y confirmar la eliminación, el foco pasa al encabezado de la lista
+    fireEvent.click(deleteBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar eliminación" }));
+    const heading = screen.getByRole("heading", { name: "Administradores y operadores" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
+    dismissToast();
+  });
 });

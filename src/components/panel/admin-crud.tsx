@@ -119,6 +119,9 @@ export function AdminCrudSection({
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [changingRoleId, setChangingRoleId] = useState<string | null>(null);
   const confirmDialog = useRef<HTMLDialogElement>(null);
+  const cancelDeleteButton = useRef<HTMLButtonElement>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (preview || initialAdmins) return;
@@ -170,7 +173,13 @@ export function AdminCrudSection({
     return matchesQuery && matchesRole;
   });
 
-  function openDeleteModal(admin: PanelAdmin) {
+  useEffect(() => {
+    if (!targetToDelete) return;
+    cancelDeleteButton.current?.focus({ preventScroll: true });
+  }, [targetToDelete]);
+
+  function openDeleteModal(admin: PanelAdmin, trigger?: HTMLButtonElement | null) {
+    deleteTriggerRef.current = trigger ?? null;
     setTargetToDelete(admin);
     setDeleteError("");
     confirmDialog.current?.showModal?.();
@@ -181,6 +190,13 @@ export function AdminCrudSection({
     confirmDialog.current?.close?.();
     setTargetToDelete(null);
     setDeleteError("");
+    const trigger = deleteTriggerRef.current;
+    deleteTriggerRef.current = null;
+    if (trigger && trigger.isConnected) {
+      trigger.focus({ preventScroll: true });
+    } else {
+      listHeadingRef.current?.focus({ preventScroll: true });
+    }
   }
 
   function handleGeneratePassword() {
@@ -298,8 +314,10 @@ export function AdminCrudSection({
       const removedId = targetToDelete.idAdmin;
       const removedName = targetToDelete.nombreAdmin;
       setAdmins((prev) => prev.filter((item) => item.idAdmin !== removedId));
+      deleteTriggerRef.current = null;
       confirmDialog.current?.close?.();
       setTargetToDelete(null);
+      listHeadingRef.current?.focus({ preventScroll: true });
       showToast({
         title: "Integrante eliminado",
         description: `Se revocó el acceso de ${removedName}.`,
@@ -321,8 +339,10 @@ export function AdminCrudSection({
       const removedId = targetToDelete.idAdmin;
       const removedName = targetToDelete.nombreAdmin;
       setAdmins((prev) => prev.filter((item) => item.idAdmin !== removedId));
+      deleteTriggerRef.current = null;
       confirmDialog.current?.close?.();
       setTargetToDelete(null);
+      listHeadingRef.current?.focus({ preventScroll: true });
       showToast({
         title: "Integrante eliminado",
         description: `Se revocó el acceso de ${removedName}.`,
@@ -457,7 +477,12 @@ export function AdminCrudSection({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className={small}>Gestión de accesos</p>
-              <h2 id="admin-list-heading" className="mt-2 text-xl font-medium">
+              <h2
+                id="admin-list-heading"
+                ref={listHeadingRef}
+                tabIndex={-1}
+                className="mt-2 w-fit text-xl font-medium"
+              >
                 Administradores y operadores
               </h2>
             </div>
@@ -604,7 +629,7 @@ export function AdminCrudSection({
                         )}
                         <button
                           type="button"
-                          onClick={() => openDeleteModal(item)}
+                          onClick={(e) => openDeleteModal(item, e.currentTarget)}
                           className={control}
                           aria-label={`Eliminar a ${item.nombreAdmin}`}
                         >
@@ -792,6 +817,13 @@ export function AdminCrudSection({
           if (!deleting) {
             setTargetToDelete(null);
             setDeleteError("");
+            const trigger = deleteTriggerRef.current;
+            deleteTriggerRef.current = null;
+            if (trigger && trigger.isConnected) {
+              trigger.focus({ preventScroll: true });
+            } else {
+              listHeadingRef.current?.focus({ preventScroll: true });
+            }
           }
         }}
         className="m-auto max-w-md rounded-2xl border border-forest bg-sage p-6 text-deep backdrop:bg-deep/70"
@@ -816,6 +848,7 @@ export function AdminCrudSection({
             )}
             <div className="mt-6 flex flex-wrap justify-end gap-3">
               <button
+                ref={cancelDeleteButton}
                 type="button"
                 disabled={deleting}
                 onClick={closeDeleteModal}
