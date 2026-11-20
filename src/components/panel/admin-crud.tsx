@@ -23,15 +23,18 @@ export function AdminCrudSection({
   preview = false,
   currentEmail,
   currentRole,
+  canManageInitial,
   initialAdmins,
 }: {
   preview?: boolean;
   currentEmail: string;
   currentRole: string;
+  canManageInitial?: boolean;
   initialAdmins?: PanelAdmin[];
 }) {
   const defaultCanManage =
-    currentRole === "Administrador de empresa" || currentRole === "Superadministrador";
+    canManageInitial ??
+    (currentRole === "Administrador de empresa" || currentRole === "Superadministrador");
 
   const [admins, setAdmins] = useState<PanelAdmin[]>(
     initialAdmins ?? (preview ? demoAdmins : []),

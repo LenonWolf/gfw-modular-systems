@@ -3,23 +3,27 @@ import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { authorizedAccount } from "@/lib/server/session";
 import { registrarBitacora } from "@/lib/audit";
-import { AppError, Errores, conManejoErrores } from "@/lib/errors";
+import { AppError, Errores } from "@/lib/errors";
 import { idAdminSchema } from "@/lib/validation/administradores";
+import {
+  conRespuestaSeguraAdmin,
+  puedeGestionarAdmins,
+  verificarLimiteAdmin,
+  verificarOrigenAdmin,
+} from "../route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" };
+export const DELETE = conRespuestaSeguraAdmin(
+  async (req: Request, context: { params: Promise<{ id: string }> }) => {
+    verificarOrigenAdmin(req);
 
-function puedeGestionarAdmins(rol: string) {
-  return rol === "ADMIN_EMPRESA" || rol === "SUPERADMIN";
-}
-
-export const DELETE = conManejoErrores(
-  async (_req: Request, context: { params: Promise<{ id: string }> }) => {
     const account = await authorizedAccount();
     if (!account) throw Errores.noAutenticado();
     if (!puedeGestionarAdmins(account.rolAdmin)) throw Errores.prohibido();
+
+    await verificarLimiteAdmin(req, account.idAdmin, "eliminar_admin");
 
     const { id } = await context.params;
     const parsedId = idAdminSchema.safeParse(id);
@@ -49,6 +53,10 @@ export const DELETE = conManejoErrores(
       throw Errores.noEncontrado();
     }
 
+    if (objetivo.rolAdmin === "SUPERADMIN") {
+      throw Errores.prohibido();
+    }
+
     if (objetivo.esEncargado) {
       throw new AppError(
         403,
@@ -70,7 +78,6 @@ export const DELETE = conManejoErrores(
             entidad: "Administrador",
             detalle: {
               idAdminEliminado: objetivo.idAdmin,
-              correoAdmin: objetivo.correoAdmin,
               rolAdmin: objetivo.rolAdmin,
             },
           },
@@ -90,9 +97,6 @@ export const DELETE = conManejoErrores(
       throw error;
     }
 
-    return NextResponse.json(
-      { ok: true, idAdmin: objetivo.idAdmin },
-      { status: 200, headers: NO_STORE_HEADERS },
-    );
+    return NextResponse.json({ ok: true, idAdmin: objetivo.idAdmin }, { status: 200 });
   },
 );

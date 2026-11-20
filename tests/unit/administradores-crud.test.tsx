@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { AppError } from "@/lib/errors";
 
 const mocks = vi.hoisted(() => ({
   account: vi.fn(),
@@ -39,11 +40,18 @@ vi.mock("@/lib/audit", () => ({
   registrarBitacora: mocks.registrarBitacora,
 }));
 
-import { GET, POST } from "@/app/api/administradores/route";
+import {
+  GET,
+  MAX_OPERACIONES_ADMIN_POR_HORA,
+  POST,
+  limpiarMemoriaRateLimitAdmin,
+} from "@/app/api/administradores/route";
 import { DELETE } from "@/app/api/administradores/[id]/route";
 import { crearAdministradorSchema, idAdminSchema } from "@/lib/validation/administradores";
 import { AdminCrudSection } from "@/components/panel/admin-crud";
 import type { PanelAdmin } from "@/components/panel/panel-data";
+
+const ORIGIN = "http://localhost:3000";
 
 const ADMIN_SESSION = {
   idAdmin: "11111111-1111-4111-8111-111111111111",
@@ -68,8 +76,32 @@ const OPERADOR_SESSION = {
 
 const TARGET_ADMIN_ID = "33333333-3333-4333-8333-333333333333";
 
+function jsonPostRequest(body: unknown, headers: Record<string, string> = {}) {
+  return new Request(`${ORIGIN}/api/administradores`, {
+    method: "POST",
+    headers: {
+      origin: ORIGIN,
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+function deleteRequest(id: string, headers: Record<string, string> = {}) {
+  return new Request(`${ORIGIN}/api/administradores/${id}`, {
+    method: "DELETE",
+    headers: {
+      origin: ORIGIN,
+      ...headers,
+    },
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("NEXTAUTH_URL", ORIGIN);
+  limpiarMemoriaRateLimitAdmin();
   HTMLDialogElement.prototype.showModal = vi.fn();
   HTMLDialogElement.prototype.close = vi.fn();
   mocks.account.mockResolvedValue(ADMIN_SESSION);
@@ -87,6 +119,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("Validación de esquema de Administradores", () => {
@@ -105,7 +138,7 @@ describe("Validación de esquema de Administradores", () => {
     }
   });
 
-  it("rechaza asignación masiva de SUPERADMIN, esEncargado o campos extra", () => {
+  it("rechaza asignación masiva de SUPERADMIN, esEncargado, idEmp o campos extra", () => {
     const superAdminAttempt = crearAdministradorSchema.safeParse({
       nombreAdmin: "Intruso",
       correoAdmin: "intruso@empresa.com",
@@ -120,6 +153,7 @@ describe("Validación de esquema de Administradores", () => {
       contrasenia: "UnaClaveSegura2026!",
       rolAdmin: "OPERADOR",
       esEncargado: true,
+      idEmp: "00000000-0000-4000-8000-000000000000",
     });
     expect(extraFieldAttempt.success).toBe(false);
 
@@ -129,7 +163,7 @@ describe("Validación de esquema de Administradores", () => {
 });
 
 describe("API /api/administradores (GET, POST, DELETE)", () => {
-  it("GET lista únicamente los administradores de la empresa activa sin exponer hashes", async () => {
+  it("GET lista únicamente ADMIN_EMPRESA y OPERADOR de la empresa activa sin exponer hashes ni SUPERADMIN", async () => {
     mocks.findMany.mockResolvedValue([
       {
         idAdmin: ADMIN_SESSION.idAdmin,
@@ -140,19 +174,24 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       },
     ]);
 
-    const res = await GET(new Request("http://localhost/api/administradores"));
+    const res = await GET(new Request(`${ORIGIN}/api/administradores`));
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     const body = await res.json();
     expect(body.administradores).toHaveLength(1);
     expect(body.canManage).toBe(true);
     expect(mocks.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { idEmp: ADMIN_SESSION.empresa.idEmp },
+        where: {
+          idEmp: ADMIN_SESSION.empresa.idEmp,
+          rolAdmin: { in: ["ADMIN_EMPRESA", "OPERADOR"] },
+        },
       }),
     );
   });
 
-  it("POST crea un nuevo operador, hashea la contraseña y registra en bitácora", async () => {
+  it("POST crea un nuevo operador, hashea la contraseña y registra en bitácora sin guardar secretos", async () => {
+    const plainPassword = "ClaveSuperSegura2026!";
     mocks.findUnique.mockResolvedValue(null);
     mocks.create.mockResolvedValue({
       idAdmin: TARGET_ADMIN_ID,
@@ -162,22 +201,19 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       esEncargado: false,
     });
 
-    const req = new Request("http://localhost/api/administradores", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        nombreAdmin: "Nuevo Operador",
-        correoAdmin: "nuevo@empresa.com",
-        contrasenia: "ClaveSuperSegura2026!",
-        rolAdmin: "OPERADOR",
-      }),
+    const req = jsonPostRequest({
+      nombreAdmin: "Nuevo Operador",
+      correoAdmin: "nuevo@empresa.com",
+      contrasenia: plainPassword,
+      rolAdmin: "OPERADOR",
     });
 
     const res = await POST(req);
     expect(res.status).toBe(201);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     const body = await res.json();
     expect(body.administrador.correoAdmin).toBe("nuevo@empresa.com");
-    expect(mocks.hashPassword).toHaveBeenCalledWith("ClaveSuperSegura2026!");
+    expect(mocks.hashPassword).toHaveBeenCalledWith(plainPassword);
     expect(mocks.registrarBitacora).toHaveBeenCalledWith(
       expect.objectContaining({
         idEmp: ADMIN_SESSION.empresa.idEmp,
@@ -187,37 +223,33 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       }),
       expect.anything(),
     );
+
+    const auditPayload = JSON.stringify(mocks.registrarBitacora.mock.calls[0]?.[0]);
+    expect(auditPayload).not.toContain(plainPassword);
+    expect(auditPayload).not.toContain("$2b$12$fakehashedpassword");
   });
 
   it("POST rechaza con 403 si el usuario es OPERADOR y con 409 si el correo ya existe", async () => {
     mocks.account.mockResolvedValueOnce(OPERADOR_SESSION);
-    const forbiddenRes = await POST(
-      new Request("http://localhost/api/administradores", {
-        method: "POST",
-        body: JSON.stringify({}),
-      }),
-    );
+    const forbiddenRes = await POST(jsonPostRequest({}));
     expect(forbiddenRes.status).toBe(403);
+    expect(forbiddenRes.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
 
     mocks.findUnique.mockResolvedValueOnce({ idAdmin: TARGET_ADMIN_ID });
     const conflictRes = await POST(
-      new Request("http://localhost/api/administradores", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nombreAdmin: "Duplicado",
-          correoAdmin: "duplicado@empresa.com",
-          contrasenia: "ClaveSuperSegura2026!",
-          rolAdmin: "OPERADOR",
-        }),
+      jsonPostRequest({
+        nombreAdmin: "Duplicado",
+        correoAdmin: "duplicado@empresa.com",
+        contrasenia: "ClaveSuperSegura2026!",
+        rolAdmin: "OPERADOR",
       }),
     );
     expect(conflictRes.status).toBe(409);
   });
 
-  it("DELETE elimina un integrante de la misma empresa y bloquea auto-eliminación o baja del titular", async () => {
+  it("DELETE elimina un integrante de la misma empresa y bloquea auto-eliminación, baja del titular o de un SUPERADMIN", async () => {
     // 1. Auto-eliminación bloqueada (400)
-    const selfRes = await DELETE(new Request("http://localhost"), {
+    const selfRes = await DELETE(deleteRequest(ADMIN_SESSION.idAdmin), {
       params: Promise.resolve({ id: ADMIN_SESSION.idAdmin }),
     });
     expect(selfRes.status).toBe(400);
@@ -230,12 +262,37 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       rolAdmin: "ADMIN_EMPRESA",
       esEncargado: true,
     });
-    const encargadoRes = await DELETE(new Request("http://localhost"), {
+    const encargadoRes = await DELETE(deleteRequest(TARGET_ADMIN_ID), {
       params: Promise.resolve({ id: TARGET_ADMIN_ID }),
     });
     expect(encargadoRes.status).toBe(403);
 
-    // 3. Eliminación exitosa (200)
+    // 3. Intento de eliminar una cuenta SUPERADMIN bloqueado (403)
+    mocks.findFirst.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Super Admin",
+      correoAdmin: "root@sistema.com",
+      rolAdmin: "SUPERADMIN",
+      esEncargado: false,
+    });
+    const superAdminRes = await DELETE(deleteRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(superAdminRes.status).toBe(403);
+
+    // 4. Intento IDOR de eliminar un UUID de otra empresa (findFirst con idEmp devuelve null -> 404)
+    mocks.findFirst.mockResolvedValueOnce(null);
+    const idorRes = await DELETE(deleteRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(idorRes.status).toBe(404);
+    expect(mocks.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { idAdmin: TARGET_ADMIN_ID, idEmp: ADMIN_SESSION.empresa.idEmp },
+      }),
+    );
+
+    // 5. Eliminación exitosa (200)
     mocks.findFirst.mockResolvedValueOnce({
       idAdmin: TARGET_ADMIN_ID,
       nombreAdmin: "Operador Temporal",
@@ -245,7 +302,7 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     });
     mocks.delete.mockResolvedValueOnce({ idAdmin: TARGET_ADMIN_ID });
 
-    const okRes = await DELETE(new Request("http://localhost"), {
+    const okRes = await DELETE(deleteRequest(TARGET_ADMIN_ID), {
       params: Promise.resolve({ id: TARGET_ADMIN_ID }),
     });
     expect(okRes.status).toBe(200);
@@ -259,6 +316,57 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       }),
       expect.anything(),
     );
+  });
+
+  it("bloquea inmediatamente peticiones de un administrador recién eliminado (revocación de sesión) sin cachear", async () => {
+    mocks.account.mockRejectedValueOnce(new AppError(403, "Acceso no disponible"));
+    const revokedGet = await GET(new Request(`${ORIGIN}/api/administradores`));
+    expect(revokedGet.status).toBe(403);
+    expect(revokedGet.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+
+    mocks.account.mockResolvedValueOnce(null);
+    const unauthPost = await POST(jsonPostRequest({}));
+    expect(unauthPost.status).toBe(401);
+    expect(unauthPost.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
+  });
+
+  it("valida Origin (403), Content-Type estricto (415) y límite de tamaño de payload (413)", async () => {
+    // Origin inválido -> 403
+    const badOriginRes = await POST(
+      jsonPostRequest({}, { origin: "https://sitio-malicioso.example" }),
+    );
+    expect(badOriginRes.status).toBe(403);
+
+    const badOriginDelete = await DELETE(
+      deleteRequest(TARGET_ADMIN_ID, { origin: "https://sitio-malicioso.example" }),
+      { params: Promise.resolve({ id: TARGET_ADMIN_ID }) },
+    );
+    expect(badOriginDelete.status).toBe(403);
+
+    // Content-Type inválido -> 415
+    const badContentTypeRes = await POST(
+      jsonPostRequest("nombreAdmin=test", { "Content-Type": "text/plain" }),
+    );
+    expect(badContentTypeRes.status).toBe(415);
+
+    // Payload mayor a 4 KB -> 413
+    const hugeBody = JSON.stringify({
+      nombreAdmin: "A".repeat(5000),
+    });
+    const tooLargeRes = await POST(jsonPostRequest(hugeBody));
+    expect(tooLargeRes.status).toBe(413);
+  });
+
+  it("aplica rate limiting (429) cuando se excede el umbral de operaciones por ventana horaria", async () => {
+    for (let i = 0; i < MAX_OPERACIONES_ADMIN_POR_HORA; i++) {
+      const res = await POST(jsonPostRequest("json-invalido"));
+      expect(res.status).toBe(400);
+    }
+
+    const rateLimitedRes = await POST(jsonPostRequest({}));
+    expect(rateLimitedRes.status).toBe(429);
+    const body = await rateLimitedRes.json();
+    expect(body.error).toMatch(/Demasiadas solicitudes/i);
   });
 });
 
@@ -288,6 +396,7 @@ describe("Componente UI AdminCrudSection", () => {
       <AdminCrudSection
         currentEmail="titular@empresa.com"
         currentRole="Administrador de empresa"
+        canManageInitial={true}
         initialAdmins={initialAdmins}
       />,
     );
@@ -322,6 +431,15 @@ describe("Componente UI AdminCrudSection", () => {
 
     await screen.findByText("Sofía Hernández");
     expect(screen.getByText(/Cuenta creada para Sofía Hernández/)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/administradores",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          "Content-Type": "application/json",
+        }),
+      }),
+    );
 
     // Eliminar integrante con modal de confirmación
     fetchMock.mockResolvedValueOnce({
@@ -343,6 +461,7 @@ describe("Componente UI AdminCrudSection", () => {
       <AdminCrudSection
         currentEmail="valeria@empresa.com"
         currentRole="Operador"
+        canManageInitial={false}
         initialAdmins={initialAdmins}
       />,
     );
