@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { CompassRoseGlyph } from "@/components/map/compass-rose";
 import { doorArcPath, getDoorVisual } from "@/app/mapa/doors";
 import { getLabelLayout } from "@/app/mapa/labels";
 import {
@@ -145,6 +146,7 @@ function realMap(
   const height = map.height ?? 600;
   const shapes = map.shapes ?? [];
   const grid = `grid-preview-${map.id}`;
+  const compassSize = 64;
   return (
     <>
       <svg
@@ -271,6 +273,11 @@ function realMap(
           className="stroke-forest"
           strokeWidth={4}
         />
+        <CompassRoseGlyph
+          x={Math.max(4, width - compassSize - 20)}
+          y={Math.max(4, height - compassSize - 20)}
+          size={compassSize}
+        />
         {!shapes.length && (
           <text
             x={width / 2}
@@ -393,15 +400,7 @@ function demoMap(
         <text x="278" y="315" className="fill-deep font-mono text-[10px]">
           ACCESO
         </text>
-        <path
-          d="M575 55V30m-5 7 5-7 5 7"
-          className="stroke-deep"
-          fill="none"
-          strokeWidth="1.5"
-        />
-        <text x="571" y="21" className="fill-deep text-[10px]">
-          N
-        </text>
+        <CompassRoseGlyph x={DEMO_WIDTH - 84} y={16} size={64} />
       </svg>
       <figcaption className="border-t border-forest/30 px-4 py-3 text-xs leading-5">
         Consulta visual · No representa coordenadas reales ni un editor

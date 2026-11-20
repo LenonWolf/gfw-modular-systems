@@ -39,3 +39,28 @@ export const LABEL_STYLE = {
   text: MAP_PALETTE.deep,
   lineHeight: 1.2,
 } as const;
+
+export const COMPASS_STYLE = {
+  size: 64,
+  centerX: 32,
+  centerY: 34,
+  radius: 22,
+  ringRadius: 16,
+  disc: "rgba(17, 51, 35, 0.9)",
+  discStroke: MAP_PALETTE.forest,
+  discStrokeWidth: 1.5,
+  ring: "rgba(164, 244, 207, 0.35)",
+  ringStrokeWidth: 1,
+  minorTick: "rgba(104, 143, 125, 0.75)",
+  minorTickWidth: 1.2,
+  majorTick: MAP_PALETTE.mint,
+  majorTickWidth: 1.6,
+  north: MAP_PALETTE.mint,
+  northStroke: MAP_PALETTE.deep,
+  northStrokeWidth: 1,
+  south: MAP_PALETTE.sage,
+  southWidth: 2,
+  label: MAP_PALETTE.mint,
+  labelFontSize: 10,
+  labelFontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+} as const;

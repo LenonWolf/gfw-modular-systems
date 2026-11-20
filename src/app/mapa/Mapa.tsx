@@ -31,6 +31,7 @@ import {
   FaDrawPolygon,
   FaList,
   FaMagnet,
+  FaObjectGroup,
   FaPen,
   FaPlay,
   FaPlus,
@@ -90,8 +91,20 @@ import {
   type DoorTarget,
 } from "./doors";
 import { getLabelLayout } from "./labels";
+import {
+  getCompassLabelPosition,
+  getCompassNorthPoints,
+  getCompassSouthLine,
+  getCompassTicks,
+} from "./compass";
+import { unionRejectionMessage, unionShapes } from "./union";
 import { getShapeColor, withShapeColor } from "./shape-color";
-import { DOOR_STYLE, LABEL_STYLE, MAP_PALETTE } from "./map-visual-style";
+import {
+  COMPASS_STYLE,
+  DOOR_STYLE,
+  LABEL_STYLE,
+  MAP_PALETTE,
+} from "./map-visual-style";
 import {
   createHistorySnapshot,
   popHistorySnapshot,
@@ -103,7 +116,7 @@ import MapControls from "./MapControls";
 import AreaPanel from "./AreaPanel";
 import { cachedWorkspace, cacheWorkspace } from "./cloud";
 import { StatusMessage } from "@/components/ui/status-message";
-import { failure, type UserMessage } from "@/lib/client/user-messages";
+import { failure, success, type UserMessage } from "@/lib/client/user-messages";
 
 const GUIDE_EXTENT = 100000;
 const MARQUEE_MIN_SIZE = 3;
@@ -111,16 +124,16 @@ const MARQUEE_MIN_SIZE = 3;
 const Atajos = `
 Los atajos de teclado disponibles son:
 
-• CTRL + Z / CTRL + SHIFT + Z: Deshacer / rehacer.
-• CTRL + C / CTRL + X / CTRL + V: Copiar / cortar / pegar selección.
-• S: Snap (imán y rejilla).
+• Select (V), Pen (P), Square (R), Triangle (T), Polygon (Shift+P), Add node (N), Door (D), Union (U).
+• CTRL + S: Save (guardar mapa). CTRL + SHIFT + E: Export PNG. CTRL + SHIFT + A: Areas (panel de áreas).
+• CTRL + Z / CTRL + SHIFT + Z: Undo / redo.
+• CTRL + C / CTRL + X / CTRL + V: Copy / cut / paste.
+• Delete / Backspace: Delete selección. Esc: Cancelar acción.
+• S: Snap (imán y rejilla). H (mantener): Pan temporal. Clic derecho + arrastrar: mover el mapa.
+• [ / ]: Rotate ±15°. Shift + [+ / -]: Scale selección.
 • Shift + arrastrar control: Escala uniforme. Alt + arrastrar control: Escala simétrica.
 • Shift + Alt + arrastrar control: Uniforme y simétrica.
-• Shift + [+ / -]: Aumentar o disminuir tamaño de la selección.
-• H (mantener): Pan temporal. Click derecho + arrastrar: Mover el mapa.
-• [ / ]: Rotar ±15°.
-• Herramienta «Añadir nodo»: clic en una arista para insertar un vértice.
-• Delete / D: Eliminar selección. Esc: Cancelar acción.
+• Enter: cerrar el polígono en curso. Clic en una arista con Add node: insertar vértice.
 `;
 
 
@@ -215,6 +228,76 @@ const DOOR_STATUS_HINTS: Record<Exclude<DoorPlacementStatus, "valid">, string> =
   overlap: "Ya hay una puerta aquí",
   max: "Máximo de puertas alcanzado",
 };
+
+function CompassRoseKonva() {
+  const ticks = getCompassTicks();
+  const north = getCompassNorthPoints();
+  const [southStart, southEnd] = getCompassSouthLine();
+  const label = getCompassLabelPosition();
+  return (
+    <Group listening={false}>
+      <Circle
+        x={COMPASS_STYLE.centerX}
+        y={COMPASS_STYLE.centerY}
+        radius={COMPASS_STYLE.radius}
+        fill={COMPASS_STYLE.disc}
+        stroke={COMPASS_STYLE.discStroke}
+        strokeWidth={COMPASS_STYLE.discStrokeWidth}
+      />
+      <Circle
+        x={COMPASS_STYLE.centerX}
+        y={COMPASS_STYLE.centerY}
+        radius={COMPASS_STYLE.ringRadius}
+        stroke={COMPASS_STYLE.ring}
+        strokeWidth={COMPASS_STYLE.ringStrokeWidth}
+      />
+      {ticks.map((tick, index) => (
+        <Line
+          key={`compass-tick-${index}`}
+          points={[
+            tick.start.x,
+            tick.start.y,
+            tick.end.x,
+            tick.end.y,
+          ]}
+          stroke={tick.major ? COMPASS_STYLE.majorTick : COMPASS_STYLE.minorTick}
+          strokeWidth={
+            tick.major
+              ? COMPASS_STYLE.majorTickWidth
+              : COMPASS_STYLE.minorTickWidth
+          }
+        />
+      ))}
+      <Line
+        points={[southStart.x, southStart.y, southEnd.x, southEnd.y]}
+        stroke={COMPASS_STYLE.south}
+        strokeWidth={COMPASS_STYLE.southWidth}
+        lineCap="round"
+      />
+      <Line
+        points={north.flatMap((point) => [point.x, point.y])}
+        closed
+        fill={COMPASS_STYLE.north}
+        stroke={COMPASS_STYLE.northStroke}
+        strokeWidth={COMPASS_STYLE.northStrokeWidth}
+      />
+      <Text
+        x={label.x - 12}
+        y={label.y - 8}
+        width={24}
+        height={16}
+        text="N"
+        align="center"
+        verticalAlign="middle"
+        fontFamily={COMPASS_STYLE.labelFontFamily}
+        fontSize={COMPASS_STYLE.labelFontSize}
+        fontStyle="bold"
+        fill={COMPASS_STYLE.label}
+        listening={false}
+      />
+    </Group>
+  );
+}
 
 type DoorGlyphProps = {
   points: number[];
@@ -320,6 +403,7 @@ export default function Mapa() {
 const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const stageRef = useRef<Konva.Stage>(null);
+  const saveRef = useRef<() => void>(() => {});
   const gridLayerRef = useRef<Konva.Layer>(null);
   const nextId = useRef(1);
   const colorEditRef = useRef<{
@@ -386,6 +470,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     status: DoorPlacementStatus;
   } | null>(null);
   const [doorMessage, setDoorMessage] = useState<UserMessage | null>(null);
+  const [unionMessage, setUnionMessage] = useState<UserMessage | null>(null);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [presetPreview, setPresetPreview] = useState<number[] | null>(null);
@@ -414,6 +499,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     const timer = setTimeout(() => setDoorMessage(null), 4000);
     return () => clearTimeout(timer);
   }, [doorMessage]);
+
+  useEffect(() => {
+    if (!unionMessage) return;
+    const timer = setTimeout(() => setUnionMessage(null), 4000);
+    return () => clearTimeout(timer);
+  }, [unionMessage]);
 
   useEffect(() => {
     return subscribeAreaStorage(() => {
@@ -446,6 +537,20 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       setHoveredDoorKey(null);
     }
     setTool(next);
+  }, []);
+
+  const activateTool = useCallback(
+    (next: Tool) => {
+      changeTool(next);
+      setDraftPoints([]);
+      setCursorPos(null);
+      setPresetPreview(null);
+    },
+    [changeTool]
+  );
+
+  const registerSave = useCallback((save: () => void) => {
+    saveRef.current = save;
   }, []);
 
   const captureSnapshot = useCallback(
@@ -538,11 +643,11 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     setShapes(loaded); applySelection([]); setDraftPoints([]);
   }, [applySelection, setShapes, setDraftPoints, resetHistory]);
 
-  const cacheBeforeArea = (nextShapes: Shape[]) => {
+  const cacheBeforeArea = useCallback((nextShapes: Shape[]) => {
     const workspace = cachedWorkspace();
     if (workspace) cacheWorkspace({ ...workspace, shapes: nextShapes });
     for (const shape of nextShapes) if (shape.areaId) updateAreaShape(shape.areaId, shapeSnapshot(shape));
-  };
+  }, []);
 
   useEffect(() => {
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
@@ -741,6 +846,39 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     setShapes((prev) => prev.filter((shape) => !ids.has(shape.id)));
     applySelection([]);
   }, [applySelection, recordUndo, shapes]);
+
+  const handleUnionSelected = useCallback(() => {
+    const current = shapesRef.current;
+    const selected = current.filter((shape) =>
+      selectedIdsRef.current.includes(shape.id)
+    );
+    const result = unionShapes(selected, mapRect);
+    if (!result.ok) {
+      setUnionMessage(failure(unionRejectionMessage(result.reason)));
+      return;
+    }
+
+    const ids = new Set(result.removedIds);
+    const areas: AreaRecord[] = [];
+    for (const shape of selected) {
+      if (!shape.areaId) continue;
+      const area = getArea(shape.areaId);
+      if (area) areas.push(area);
+    }
+    const insertAt = Math.min(
+      ...current.map((shape, index) => (ids.has(shape.id) ? index : Infinity))
+    );
+    recordUndo(areas);
+
+    const merged: Shape = { ...result.shape, id: nextId.current++ };
+    const next = current.filter((shape) => !ids.has(shape.id));
+    next.splice(Number.isFinite(insertAt) ? insertAt : next.length, 0, merged);
+    cacheBeforeArea(next);
+    shapesRef.current = next;
+    setShapes(next);
+    applySelection([merged.id]);
+    setUnionMessage(success("Figuras unidas correctamente."));
+  }, [applySelection, cacheBeforeArea, mapRect, recordUndo]);
 
   const snapSessionRef = useRef(createSnapSession());
 
@@ -1602,7 +1740,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     stage.batchDraw();
   };
 
-  const handleExport = () => {
+  const handleExport = useCallback(() => {
     const stage = stageRef.current;
     if (!stage) return;
 
@@ -1620,7 +1758,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
+  }, []);
 
   const closeAreaInfo = () => {
     setInfoDialogOpen(false);
@@ -1861,7 +1999,44 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         return;
       }
 
-      if (event.code === "KeyH") {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        event.code === "KeyS"
+      ) {
+        if (infoDialogOpen || areaPanelOpen || labelEditor) return;
+        event.preventDefault();
+        saveRef.current();
+        return;
+      }
+
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        event.code === "KeyE"
+      ) {
+        event.preventDefault();
+        handleExport();
+        return;
+      }
+
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        event.code === "KeyA"
+      ) {
+        event.preventDefault();
+        setAreaPanelOpen(true);
+        return;
+      }
+
+      if (
+        event.code === "KeyH" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
         if (!event.repeat) {
           panModeRef.current = true;
           setPanMode(true);
@@ -1895,6 +2070,45 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         return;
       }
 
+      if (
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        event.code === "KeyP"
+      ) {
+        event.preventDefault();
+        activateTool("polygon");
+        return;
+      }
+
+      if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        const toolByCode: Record<string, Tool> = {
+          KeyV: "select",
+          KeyP: "line",
+          KeyR: "square",
+          KeyT: "triangle",
+          KeyN: "add-node",
+          KeyD: "door",
+        };
+        const shortcutTool = toolByCode[event.code];
+        if (shortcutTool) {
+          event.preventDefault();
+          activateTool(shortcutTool);
+          return;
+        }
+        if (event.code === "KeyU") {
+          event.preventDefault();
+          handleUnionSelected();
+          return;
+        }
+      }
+
       if (event.key === "Escape") {
         marqueeActiveRef.current = false;
         marqueeStartRef.current = null;
@@ -1911,7 +2125,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       }
 
       if (
-        (event.key === "Delete" || event.key === "D") &&
+        (event.key === "Delete" || event.key === "Backspace") &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
         selectedIdsRef.current.length > 0
       ) {
         event.preventDefault();
@@ -1935,7 +2152,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         event.preventDefault();
         rotateSelectedBy(event.key === "]" ? ROTATION_STEP : -ROTATION_STEP);
       }
-      if (event.key === "s" || event.key === "S") {
+      if (
+        (event.key === "s" || event.key === "S") &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
         event.preventDefault();
         toggleSnap();
       }
@@ -1962,7 +2184,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, toggleSnap, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor, copySelection, pasteClipboard, scaleSelectionBy, changeTool]);
+  }, [tool, draftPoints, finishPolygon, handleDeleteSelected, rotateSelectedBy, toggleSnap, cloudBusy, undo, redo, infoDialogOpen, areaPanelOpen, labelEditor, copySelection, pasteClipboard, scaleSelectionBy, changeTool, activateTool, handleUnionSelected, handleExport]);
 
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selectedShapes = shapes.filter((shape) =>
@@ -2012,7 +2234,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       </nav>
       <h1 className="mb-4 mt-16 text-3xl font-medium tracking-tight sm:mt-4 sm:text-4xl">Editor de mapas</h1>
       
-      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} />
+      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} registerSave={registerSave} />
 
       <div inert={cloudBusy} aria-busy={cloudBusy} className="flex w-full max-w-full flex-wrap items-start justify-center gap-4 px-4">
 
@@ -2599,6 +2821,22 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                 strokeWidth={4}
               />
             </Layer>
+
+            <Layer listening={false}>
+              <Group
+                x={Math.max(
+                  4,
+                  mapSize.width - COMPASS_STYLE.size - 20
+                )}
+                y={Math.max(
+                  4,
+                  mapSize.height - COMPASS_STYLE.size - 20
+                )}
+                listening={false}
+              >
+                <CompassRoseKonva />
+              </Group>
+            </Layer>
           </Stage>
 
           {labelEditor && (
@@ -2667,10 +2905,15 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             />
           )}
 
+          <StatusMessage
+            message={unionMessage}
+            className="mt-2 max-w-[800px]"
+          />
+
           {tool === "select" && (
             <p className="mt-2 max-w-[800px] text-sm text-zinc-600">
               {selectedIds.length > 1
-                ? `${selectedIds.length} figuras seleccionadas · arrastra para mover el grupo · Alt para giro libre · Supr para borrar · Clic derecho+arrastrar para mover el mapa`
+                    ? `${selectedIds.length} figuras seleccionadas · arrastra para mover el grupo · U para unir · Alt para giro libre · Supr para borrar · Clic derecho+arrastrar para mover el mapa`
                 : selectedIds.length === 1
                   ? "Arrastra el tirador superior para girar · Alt para giro libre · [ ] pasos de 15° · Shift/Ctrl+clic para multiselección · Doble clic en una puerta cambia su sentido · Alt+clic en una puerta la elimina · Clic derecho+arrastrar para mover el mapa"
                   : "Arrastra en el vacío para seleccionar varias figuras · Shift/Ctrl+clic para sumar · Clic derecho+arrastrar para mover el mapa · Rueda para zoom"}
@@ -2680,80 +2923,87 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
         <div className="flex flex-col gap-2">
           <button
-            onClick={() => {
-              changeTool("select");
-              setDraftPoints([]);
-            }}
+            onClick={() => activateTool("select")}
             className={toolButtonClass(tool === "select")}
-            title="Seleccionar y mover figuras"
+            title="Select (V) · Seleccionar y mover figuras"
+            aria-label="Seleccionar y mover figuras (Select, V)"
+            aria-keyshortcuts="V"
           >
             <FaArrowPointer />
           </button>
 
           <button
-            onClick={() => {
-              changeTool("line");
-              setDraftPoints([]);
-            }}
+            onClick={() => activateTool("line")}
             className={toolButtonClass(tool === "line")}
-            title="Dibujar línea con dos clics"
+            title="Pen (P) · Dibujar línea con dos clics"
+            aria-label="Dibujar línea con dos clics (Pen, P)"
+            aria-keyshortcuts="P"
           >
             <FaPen />
           </button>
 
           <button
-            onClick={() => {
-              changeTool("square");
-              setDraftPoints([]);
-            }}
+            onClick={() => activateTool("square")}
             className={toolButtonClass(tool === "square")}
-            title="Colocar cuadrado"
+            title="Square (R) · Colocar cuadrado"
+            aria-label="Colocar cuadrado (Square, R)"
+            aria-keyshortcuts="R"
           >
             <FaSquare />
           </button>
 
           <button
-            onClick={() => {
-              changeTool("triangle");
-              setDraftPoints([]);
-            }}
+            onClick={() => activateTool("triangle")}
             className={toolButtonClass(tool === "triangle")}
-            title="Colocar triángulo"
+            title="Triangle (T) · Colocar triángulo"
+            aria-label="Colocar triángulo (Triangle, T)"
+            aria-keyshortcuts="T"
           >
             <FaPlay />
           </button>
 
           <button
-            onClick={() => {
-              changeTool("polygon");
-              setDraftPoints([]);
-            }}
+            onClick={() => activateTool("polygon")}
             className={toolButtonClass(tool === "polygon")}
-            title="Dibujar polígono por puntos"
+            title="Polygon (Shift+P) · Dibujar polígono por puntos"
+            aria-label="Dibujar polígono por puntos (Polygon, Shift+P)"
+            aria-keyshortcuts="Shift+P"
           >
             <FaDrawPolygon />
           </button>
 
           <button
-            onClick={() => {
-              changeTool("add-node");
-              setDraftPoints([]);
-            }}
+            onClick={() => activateTool("add-node")}
             className={toolButtonClass(tool === "add-node")}
-            title="Añadir nodo: clic en una arista para insertar un vértice"
+            title="Add node (N) · Clic en una arista para insertar un vértice"
+            aria-label="Añadir nodo (Add node, N)"
+            aria-keyshortcuts="N"
           >
             <FaPlus />
           </button>
 
           <button
-            onClick={() => {
-              changeTool("door");
-              setDraftPoints([]);
-            }}
+            onClick={() => activateTool("door")}
             className={toolButtonClass(tool === "door")}
-            title="Añadir puertas a figuras cerradas; Alt+clic sobre una puerta la elimina"
+            title="Door (D) · Añadir puertas; Alt+clic sobre una puerta la elimina"
+            aria-label="Añadir puertas (Door, D)"
+            aria-keyshortcuts="D"
           >
             <FaDoorOpen />
+          </button>
+
+          <button
+            onClick={handleUnionSelected}
+            disabled={
+              selectedShapes.length < 2 ||
+              selectedShapes.some((shape) => shape.kind === "line")
+            }
+            className={`${toolButtonClass(false)} disabled:cursor-not-allowed disabled:opacity-40`}
+            title="Union (U) · Unir dos o más figuras cerradas"
+            aria-label="Unir figuras (Union, U)"
+            aria-keyshortcuts="U"
+          >
+            <FaObjectGroup />
           </button>
 
           <button
@@ -2769,8 +3019,9 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
           <button
             onClick={() => setAreaPanelOpen(true)}
             className={toolButtonClass(areaPanelOpen)}
-            title="Áreas del mapa: descripción e imágenes"
-            aria-label="Abrir panel de áreas"
+            title="Areas (Ctrl+Shift+A) · Áreas del mapa: descripción e imágenes"
+            aria-label="Abrir panel de áreas (Areas, Ctrl+Shift+A)"
+            aria-keyshortcuts="Control+Shift+A Meta+Shift+A"
           >
             <FaList />
           </button>
@@ -2780,10 +3031,11 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             className={toolButtonClass(snapEnabled)}
             title={
               snapEnabled
-                ? "Desactivar imán y rejilla"
-                : "Activar imán y rejilla"
+                ? "Snap (S) · Desactivar imán y rejilla"
+                : "Snap (S) · Activar imán y rejilla"
             }
-            aria-label="Imán y rejilla"
+            aria-label="Imán y rejilla (Snap, S)"
+            aria-keyshortcuts="S"
             aria-pressed={snapEnabled}
           >
             <FaMagnet />
@@ -2813,7 +3065,9 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             onClick={handleDeleteSelected}
             disabled={selectedIds.length === 0}
             className="h-16 w-16 rounded flex items-center justify-center text-2xl font-bold border-2 border-forest bg-transparent text-deep transition-colors enabled:hover:bg-deep enabled:hover:text-mint disabled:border-forest/40 disabled:text-forest/60 disabled:cursor-not-allowed motion-reduce:transition-none"
-            title="Borrar figuras seleccionadas"
+            title="Delete (Delete/Backspace) · Borrar figuras seleccionadas"
+            aria-label="Borrar figuras seleccionadas (Delete)"
+            aria-keyshortcuts="Delete Backspace"
           >
             <FaTrash />
           </button>
@@ -2823,6 +3077,9 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       <button
         onClick={handleExport}
         className="mt-4 min-h-11 rounded-lg bg-forest px-5 py-2 font-medium text-mint transition-colors hover:bg-deep motion-reduce:transition-none"
+        title="Export PNG (Ctrl+Shift+E) · Guardar PNG"
+        aria-label="Guardar PNG (Export PNG, Ctrl+Shift+E)"
+        aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
       >
         Guardar PNG
       </button>

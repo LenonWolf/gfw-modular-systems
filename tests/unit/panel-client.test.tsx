@@ -106,6 +106,7 @@ it("muestra los mapas guardados en solo lectura, sus áreas reales y las puertas
   expect(screen.queryByText("Esquema de ejemplo")).toBeNull();
   expect(screen.getByLabelText("Mapa guardado")).toBeTruthy();
   expect(within(svg).getByText("Recepción real")).toBeTruthy();
+  expect(svg.querySelector('[data-compass="rose"]')).toBeTruthy();
   const strokes = Array.from(svg.querySelectorAll("line")).map((line) => line.getAttribute("stroke"));
   expect(strokes).toContain("#113323");
   expect(strokes).toContain("#A4F4CF");
@@ -139,6 +140,9 @@ it("la demostración muestra todas las áreas pero no ofrece edición de datos d
   fireEvent.click(screen.getByRole("button", { name: "Mostrar información de Administración" }));
   expect(screen.getByText("Área de coordinación y gestión interna del recinto.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Editar información/ })).toBeNull();
+  expect(
+    screen.getByRole("img", { name: /Plano esquemático/ }).querySelector('[data-compass="rose"]')
+  ).toBeTruthy();
 });
 
 it("despliega solo un área y permite ocultar su información", () => {

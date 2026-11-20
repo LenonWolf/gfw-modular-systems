@@ -26,6 +26,7 @@ test("public area page reads and saves local information without a session", asy
     page.getByRole("heading", { name: area.name, exact: true })
   ).toBeVisible();
   await expect(page.getByText("Sin imagen del recinto")).toBeVisible();
+  await expect(page.locator('[data-compass="rose"]')).toHaveCount(1);
 
   await page
     .getByLabel("Descripción")

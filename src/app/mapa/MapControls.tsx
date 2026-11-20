@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_MAP_SIZE,
   MAP_SIZE_MAX,
@@ -17,13 +17,14 @@ import { StatusMessage } from "@/components/ui/status-message";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { Shape } from "./types";
 
-export default function MapControls({ shapes, replace, lock, background, size, onSize }: {
+export default function MapControls({ shapes, replace, lock, background, size, onSize, registerSave }: {
   shapes: Shape[];
   replace: (shapes: Shape[]) => void;
   lock: (locked: boolean) => void;
   background: (src: string | null) => void;
   size: MapSize;
   onSize: (size: MapSize) => void;
+  registerSave?: (save: () => void) => void;
 }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [maps, setMaps] = useState<{ idMapa: string; nombre: string }[]>([]);
@@ -45,7 +46,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
   const customWidth = customDraft?.width ?? String(size.width);
   const customHeight = customDraft?.height ?? String(size.height);
 
-  const apply = (next: Workspace) => {
+  const apply = useCallback((next: Workspace) => {
     const normalizedSize = normalizeMapSize({ width: next.ancho, height: next.alto });
     const normalized: Workspace = { ...next, ancho: normalizedSize.width, alto: normalizedSize.height };
     cacheWorkspace(normalized);
@@ -56,9 +57,9 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     setCustomMode(!findMapSizePreset(normalizedSize.width, normalizedSize.height));
     setCustomDraft(null);
     onSize(normalizedSize);
-  };
+  }, [replace, onSize]);
 
-  const refreshMaps = async () => {
+  const refreshMaps = useCallback(async () => {
     try {
       const list = await api<{ idMapa: string; nombre: string }[]>("/api/mapas");
       setMaps(list);
@@ -66,7 +67,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     } catch {
       return false;
     }
-  };
+  }, []);
 
   const initialize = async () => {
     const currentRun = ++initRun.current;
@@ -170,7 +171,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     const warn = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
   }, []);
-  const run = async (operation: () => Promise<void>, context: MessageContext, pending: string) => {
+  const run = useCallback(async (operation: () => Promise<void>, context: MessageContext, pending: string) => {
     if (busy) return;
     lastRun.current = { operation, context, pending };
     setBusy(true); lock(true); setMessage(progress(pending));
@@ -181,14 +182,22 @@ export default function MapControls({ shapes, replace, lock, background, size, o
       if (e instanceof ApiError && e.status === 401) setNeedsLogin(true);
       setMessage(messageFor(e, context));
     } finally { setBusy(false); lock(false); }
-  };
+  }, [busy, lock]);
   const retry = () => { const last = lastRun.current; if (last) void run(last.operation, last.context, last.pending); };
-  const saveMap = async () => {
+  const saveMap = useCallback(async () => {
     if (!workspace) return;
     const saved = await saveWorkspace({ ...workspace, shapes, ancho: size.width, alto: size.height }); apply(saved);
     const listUpdated = await refreshMaps();
     setMessage(listUpdated ? success("Mapa guardado correctamente.") : success("Mapa guardado correctamente. No se pudo actualizar la lista de mapas guardados; recarga la página para verla."));
-  };
+  }, [workspace, shapes, size.width, size.height, apply, refreshMaps]);
+  useEffect(() => {
+    if (!registerSave) return;
+    registerSave(() => {
+      if (!workspace || busy) return;
+      void run(saveMap, "map-save", "Guardando el mapa…");
+    });
+    return () => registerSave(() => {});
+  }, [registerSave, workspace, busy, run, saveMap]);
   const loadMap = async () => {
     if (!workspace || !choice) return;
     apply(hydrate(await api<CloudMap>(`/api/mapas/${choice}`), workspace.owner)); setMessage(success("Mapa cargado correctamente."));
@@ -199,7 +208,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
   };
   return <section aria-label="Guardar y cargar mapas" className="map-controls">
     <label>Nombre del mapa <input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} /></label>
-    <button type="button" disabled={!workspace || busy} onClick={() => void run(saveMap, "map-save", "Guardando el mapa…")}>Guardar mapa</button>
+    <button type="button" disabled={!workspace || busy} onClick={() => void run(saveMap, "map-save", "Guardando el mapa…")} title="Save (Ctrl+S) · Guardar mapa" aria-keyshortcuts="Control+S Meta+S">Guardar mapa</button>
     <label>Imagen de fondo <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!workspace || busy} onChange={(e) => {
       const file = e.target.files?.[0]; e.target.value = "";
       if (!file || !workspace) return;
