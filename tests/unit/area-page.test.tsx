@@ -7,7 +7,7 @@ import {
   getArea,
   shapeSnapshot,
   upsertArea,
-} from "@/app/mapa/area-storage";
+} from "@/lib/mapas/area-storage";
 
 vi.mock("next/image", () => ({
   default: ({ alt }: { alt: string }) => (

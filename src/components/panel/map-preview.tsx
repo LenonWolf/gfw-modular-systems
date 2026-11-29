@@ -1,12 +1,12 @@
 import type { KeyboardEvent } from "react";
 import { CompassRoseGlyph } from "@/components/map/compass-rose";
-import { doorArcPath, getDoorVisual } from "@/app/mapa/doors";
-import { getLabelLayout } from "@/app/mapa/labels";
+import { doorArcPath, getDoorVisual } from "@/lib/mapas/doors";
+import { getLabelLayout } from "@/lib/mapas/labels";
 import {
   DOOR_STYLE,
   LABEL_STYLE,
   MAP_PALETTE,
-} from "@/app/mapa/map-visual-style";
+} from "@/lib/mapas/map-visual-style";
 import type {
   PanelArea,
   PanelDoor,

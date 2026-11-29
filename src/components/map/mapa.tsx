@@ -60,14 +60,14 @@ import {
   type Point,
   type Rect as GeometryRect,
   type ScaleHandle,
-} from "./geometry";
+} from "@/lib/mapas/geometry";
 import {
   clearSnapSession,
   createSnapSession,
   snapPoint,
   snapTranslationWithSession,
   snapVertexWithSession,
-} from "./snapping";
+} from "@/lib/mapas/snapping";
 import {
   AREA_NAME_MAX_LENGTH,
   createAreaRecord,
@@ -78,7 +78,7 @@ import {
   updateAreaName,
   updateAreaShape,
   upsertArea,
-} from "./area-storage";
+} from "@/lib/mapas/area-storage";
 import {
   DOOR_MAX_PER_SHAPE,
   doorArcPath,
@@ -89,37 +89,37 @@ import {
   type Door,
   type DoorPlacementStatus,
   type DoorTarget,
-} from "./doors";
-import { getLabelLayout } from "./labels";
+} from "@/lib/mapas/doors";
+import { getLabelLayout } from "@/lib/mapas/labels";
 import {
   getCompassLabelPosition,
   getCompassNorthPoints,
   getCompassSouthLine,
   getCompassTicks,
-} from "./compass";
-import { unionRejectionMessage, unionShapes } from "./union";
-import { resizeRejectionMessage, resizeShapesToSize } from "./resize";
+} from "@/lib/mapas/compass";
+import { unionRejectionMessage, unionShapes } from "@/lib/mapas/union";
+import { resizeRejectionMessage, resizeShapesToSize } from "@/lib/mapas/resize";
 import {
   SelectionSizeControl,
   type SelectionSizeDraft,
 } from "./selection-size-control";
-import { getShapeColor, withShapeColor } from "./shape-color";
+import { getShapeColor, withShapeColor } from "@/lib/mapas/shape-color";
 import {
   COMPASS_STYLE,
   DOOR_STYLE,
   LABEL_STYLE,
   MAP_PALETTE,
-} from "./map-visual-style";
+} from "@/lib/mapas/map-visual-style";
 import {
   createHistorySnapshot,
   popHistorySnapshot,
   pushHistorySnapshot,
   type MapHistorySnapshot,
-} from "./history";
-import type { AreaRecord, Shape, Tool } from "./types";
-import MapControls from "./MapControls";
-import AreaPanel from "./AreaPanel";
-import { cachedWorkspace, cacheWorkspace } from "./cloud";
+} from "@/lib/mapas/history";
+import type { AreaRecord, Shape, Tool } from "@/lib/mapas/types";
+import MapControls from "./map-controls";
+import AreaPanel from "./area-panel";
+import { cachedWorkspace, cacheWorkspace } from "@/lib/mapas/cloud";
 import { StatusMessage } from "@/components/ui/status-message";
 import { failure, success, type UserMessage } from "@/lib/client/user-messages";
 

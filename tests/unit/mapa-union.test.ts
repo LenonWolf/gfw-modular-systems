@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { unionRejectionMessage, unionShapes } from "@/app/mapa/union";
-import type { Shape } from "@/app/mapa/types";
+import { unionRejectionMessage, unionShapes } from "@/lib/mapas/union";
+import type { Shape } from "@/lib/mapas/types";
 
 const mapRect = { x: 0, y: 0, width: 900, height: 600 };
 

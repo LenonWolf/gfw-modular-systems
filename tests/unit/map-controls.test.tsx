@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import MapControls from "@/app/mapa/MapControls";
-import { ApiError } from "@/app/mapa/cloud";
+import MapControls from "@/components/map/map-controls";
+import { ApiError } from "@/lib/mapas/cloud";
 import { DEFAULT_MAP_SIZE } from "@/lib/mapas/size";
-import type { Shape } from "@/app/mapa/types";
+import type { Shape } from "@/lib/mapas/types";
 const mock = vi.hoisted(() => ({ api: vi.fn(), save: vi.fn(), hydrate: vi.fn(), cache: vi.fn(), cached: vi.fn() }));
-vi.mock("@/app/mapa/cloud", () => ({
+vi.mock("@/lib/mapas/cloud", () => ({
   api: mock.api,
   saveWorkspace: mock.save,
   hydrate: mock.hydrate,

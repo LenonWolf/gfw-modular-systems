@@ -1,4 +1,5 @@
 "use client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_MAP_SIZE,
@@ -10,12 +11,12 @@ import {
   normalizeMapSize,
   type MapSize,
 } from "@/lib/mapas/size";
-import { api, ApiError, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "./cloud";
-import { pointsWithinRect } from "./geometry";
+import { api, ApiError, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "@/lib/mapas/cloud";
+import { pointsWithinRect } from "@/lib/mapas/geometry";
 import { failure, messageFor, progress, success, type MessageContext, type UserMessage } from "@/lib/client/user-messages";
 import { StatusMessage } from "@/components/ui/status-message";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import type { Shape } from "./types";
+import type { Shape } from "@/lib/mapas/types";
 
 export default function MapControls({ shapes, replace, lock, background, size, onSize, registerSave }: {
   shapes: Shape[];

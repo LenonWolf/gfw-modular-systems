@@ -3,8 +3,8 @@ import {
   getCompassNorthPoints,
   getCompassSouthLine,
   getCompassTicks,
-} from "@/app/mapa/compass";
-import { COMPASS_STYLE } from "@/app/mapa/map-visual-style";
+} from "@/lib/mapas/compass";
+import { COMPASS_STYLE } from "@/lib/mapas/map-visual-style";
 
 export function CompassRoseGlyph({
   x = 0,
