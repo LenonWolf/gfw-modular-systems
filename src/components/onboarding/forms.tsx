@@ -193,7 +193,7 @@ function Result({ registration = false }: { registration?: boolean }) {
             ? "Ya puedes iniciar sesión con tu cuenta de administrador."
             : "Tu cuenta está lista."}
         </p>
-        {registration && <Link href="/log-in" className="mt-3 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Ir a iniciar sesión</Link>}
+        {registration && <Link href="/iniciar-sesion" className="mt-3 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Ir a iniciar sesión</Link>}
       </div>
     </div>
   );

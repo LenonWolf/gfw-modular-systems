@@ -7,7 +7,7 @@ export function LogoutButton({ inverse = false }: { inverse?: boolean }) {
   async function logout() {
     if (pending) return;
     setPending(true); setError("");
-    try { await signOut({ redirect: false }); window.location.replace("/log-in"); }
+    try { await signOut({ redirect: false }); window.location.replace("/iniciar-sesion"); }
     catch { setPending(false); setError("No se pudo cerrar la sesión. Inténtalo de nuevo."); }
   }
   const buttonClass = inverse

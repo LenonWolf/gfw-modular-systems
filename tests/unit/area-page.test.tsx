@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { AreaInfoClient } from "@/app/mapa/areas/[id]/AreaInfoClient";
+import { AreaInfoClient } from "@/app/mapa/areas/[id]/area-info-client";
 import {
   createAreaRecord,
   getArea,

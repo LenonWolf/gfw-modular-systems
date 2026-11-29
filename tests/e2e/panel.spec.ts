@@ -94,7 +94,7 @@ test("200 percent zoom equivalent and sidebar keyboard focus", async ({ page }, 
 });
 
 test("anonymous panel remains protected even with preview parameters", async ({ page }) => {
-  await page.goto("/panel?preview=true&demo=true"); await expect(page).toHaveURL("/log-in");
+  await page.goto("/panel?preview=true&demo=true"); await expect(page).toHaveURL("/iniciar-sesion");
   await expect(page.getByRole("heading", { name: "Resumen", exact: true })).toHaveCount(0);
 });
 

@@ -17,6 +17,12 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async redirects() {
+    return [
+      { source: "/log-in", destination: "/iniciar-sesion", permanent: true },
+      { source: "/sign-up", destination: "/registro", permanent: true },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

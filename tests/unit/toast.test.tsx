@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   replace: vi.fn(),
   refresh: vi.fn(),
-  pathname: "/log-in",
+  pathname: "/iniciar-sesion",
   registerAccount: vi.fn(),
 }));
 
@@ -53,7 +53,7 @@ import { LoginForm, RegistrationForm } from "@/components/onboarding/forms";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.pathname = "/log-in";
+  mocks.pathname = "/iniciar-sesion";
   mocks.signIn.mockResolvedValue({ ok: true, error: null });
   mocks.getSession.mockResolvedValue({ user: { idAdmin: "admin-1" } });
   mocks.registerAccount.mockResolvedValue(undefined);

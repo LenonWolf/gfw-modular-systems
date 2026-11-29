@@ -159,7 +159,7 @@ it("guarda la contraseña nueva y dirige a Log-In con el aviso", async () => {
   fireEvent.change(screen.getByLabelText("Nueva contraseña", { exact: true }), { target: { value: clave } });
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), { target: { value: clave } });
   fireEvent.click(screen.getByRole("button", { name: /Guardar contraseña/ }));
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/log-in?recuperada=1"));
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/iniciar-sesion?recuperada=1"));
   expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({ contrasenia: clave, confirmarContrasenia: clave });
 });
 

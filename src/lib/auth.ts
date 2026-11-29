@@ -38,7 +38,7 @@ export const authOptions: NextAuthOptions = {
   secret,
   session: { strategy: "jwt", maxAge: 60 * 60 * 8 }, // 8 horas
   useSecureCookies: process.env.NODE_ENV === "production", // Secure
-  pages: { signIn: "/log-in", error: "/log-in" },
+  pages: { signIn: "/iniciar-sesion", error: "/iniciar-sesion" },
 
   providers: [
     CredentialsProvider({

@@ -85,7 +85,7 @@ it("no permite editar y ofrece iniciar sesión cuando la sesión expiró", async
   renderControls();
 
   await screen.findByText(/Tu sesión expiró/);
-  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/iniciar-sesion");
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(true);
 });
 
@@ -97,7 +97,7 @@ it("ofrece iniciar sesión si guardar responde 401 sin borrar el borrador", asyn
   fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
 
   await screen.findByText(/Tu sesión expiró/);
-  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/iniciar-sesion");
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Mi mapa");
 });
 

@@ -87,7 +87,7 @@ export function RequestForm() {
       </p>
       <p className="mt-3 text-center">
         <Link
-          href="/log-in"
+          href="/iniciar-sesion"
           className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4"
         >
           Volver a iniciar sesión

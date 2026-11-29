@@ -199,7 +199,7 @@ export function AuthShell({
           </Link>
           <span>
             {register ? "¿Ya tienes cuenta?" : "¿Nuevo en SCRE?"}{" "}
-            <Link href={register ? "/log-in" : "/sign-up"}>
+            <Link href={register ? "/iniciar-sesion" : "/registro"}>
               {register ? "Inicia sesión" : "Registra tu empresa"}
             </Link>
           </span>

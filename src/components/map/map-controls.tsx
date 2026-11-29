@@ -238,7 +238,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     <StatusMessage message={message} className="map-feedback">
       {loadFailed && <button type="button" className="map-feedback-action" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</button>}
       {!loadFailed && message.tone === "error" && message.action === "retry" && <button type="button" className="map-feedback-action" disabled={busy} onClick={retry}>Reintentar</button>}
-      {needsLogin && <a href="/log-in" className="map-feedback-action">Iniciar sesión</a>}
+      {needsLogin && <a href="/iniciar-sesion" className="map-feedback-action">Iniciar sesión</a>}
     </StatusMessage>
     <ConfirmDialog open={confirming === "new"} title="¿Crear un mapa nuevo?" description="Los cambios sin guardar del mapa actual se descartarán. Guarda el mapa antes si quieres conservarlos."
       confirmLabel="Crear mapa nuevo" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); startNewMap(); }} />
