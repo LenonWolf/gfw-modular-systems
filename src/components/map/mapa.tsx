@@ -419,6 +419,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoDialogRef = useRef<HTMLDialogElement>(null);
   const areaNameInputRef = useRef<HTMLInputElement>(null);
+  const labelInputRef = useRef<HTMLInputElement>(null);
 
   const marqueeStartRef = useRef<Point | null>(null);
   const marqueeRectRef = useRef<GeometryRect | null>(null);
@@ -501,6 +502,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     width: number;
     value: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (labelEditor) {
+      labelInputRef.current?.focus();
+    }
+  }, [labelEditor]);
 
   useEffect(() => {
     shapesRef.current = shapes;
@@ -2909,7 +2916,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           {labelEditor && (
             <input
-              autoFocus
+              ref={labelInputRef}
               maxLength={AREA_NAME_MAX_LENGTH}
               value={labelEditor.value}
               aria-label="Editar nombre del área"
