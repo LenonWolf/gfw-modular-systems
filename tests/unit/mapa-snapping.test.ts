@@ -6,7 +6,7 @@ import {
   snapTranslation,
   snapTranslationWithSession,
   snapVertexWithSession,
-} from "@/app/mapa/snapping";
+} from "@/lib/mapas/snapping";
 
 const options = {
   points: [100],

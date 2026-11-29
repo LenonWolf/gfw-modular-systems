@@ -15,7 +15,7 @@ const login = () => authorize({correoAdmin:"qa@example.com",contraseniaAdmin:"pa
 beforeEach(()=>{vi.clearAllMocks(); mocks.find.mockResolvedValue(structuredClone(admin));mocks.verify.mockResolvedValue(true);mocks.session.mockResolvedValue({user:{idAdmin:"admin-a"}});mocks.download.mockResolvedValue(new Uint8Array([1,2,3]));});
 describe("credentials authorization",()=>{
   it("uses aligned routes and returns safe identity on valid login",async()=>{
-    expect(authOptions.pages).toEqual({signIn:"/log-in",error:"/log-in"}); const result=await login();
+    expect(authOptions.pages).toEqual({signIn:"/iniciar-sesion",error:"/iniciar-sesion"}); const result=await login();
     expect(result).toMatchObject({id:"admin-a",idEmp:"company-a",rol:"ADMIN_EMPRESA"});expect(result).not.toHaveProperty("contraseniaAdmin");expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({accion:"LOGIN_OK"}));
   });
   it("denies unknown, blocked, inactive and unsupported MFA identities",async()=>{

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getLabelLayout } from "@/app/mapa/labels";
-import { pointInPolygon, rectInsidePolygon, type Rect } from "@/app/mapa/geometry";
+import { getLabelLayout } from "@/lib/mapas/labels";
+import { pointInPolygon, rectInsidePolygon, type Rect } from "@/lib/mapas/geometry";
 
 const mapRect: Rect = { x: 0, y: 0, width: 900, height: 600 };
 

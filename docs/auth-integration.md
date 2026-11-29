@@ -2,8 +2,8 @@
 
 ## Flujos
 
-- `/sign-up` envía el contrato de registro a `POST /api/auth/registro`: JSON sin logo o FormData con una parte `datos` y un `logo` opcional. Solo un 201 con `ok: true` confirma creación. La confirmación ofrece ir a `/log-in`; no inicia sesión automáticamente.
-- `/log-in` usa `signIn("credentials")` de NextAuth v4 con `correoAdmin` y `contraseniaAdmin`. Se comprueba sesión antes de navegar a `/panel`.
+- `/registro` envía el contrato de registro a `POST /api/auth/registro`: JSON sin logo o FormData con una parte `datos` y un `logo` opcional. Solo un 201 con `ok: true` confirma creación. La confirmación ofrece ir a `/iniciar-sesion`; no inicia sesión automáticamente.
+- `/iniciar-sesion` usa `signIn("credentials")` de NextAuth v4 con `correoAdmin` y `contraseniaAdmin`. Se comprueba sesión antes de navegar a `/panel`.
 - `/panel` comprueba sesión, administrador y empresa activa en servidor. Muestra datos mínimos y permite cerrar sesión. `GET /api/empresa/logo` usa esa misma identidad; no acepta un ID de empresa del cliente.
 - Contraseñas y tokens no se guardan en localStorage, sessionStorage ni URL. Las contraseñas se limpian al terminar la petición. NextAuth mantiene la sesión con sus cookies.
 

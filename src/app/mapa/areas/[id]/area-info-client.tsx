@@ -23,10 +23,10 @@ import {
   parseAreaStorageSnapshot,
   subscribeAreaStorage,
   updateAreaDetails,
-} from "../../area-storage";
-import { prepareAreaImage } from "../../area-image";
-import type { AreaRecord } from "../../types";
-import { api, imagePath } from "../../cloud";
+} from "../../../../lib/mapas/area-storage";
+import { prepareAreaImage } from "../../../../lib/mapas/area-image";
+import type { AreaRecord } from "../../../../lib/mapas/types";
+import { api, imagePath } from "../../../../lib/mapas/cloud";
 import type { SavedArea } from "@/lib/contracts/areas";
 
 type SaveStatus = "idle" | "saving" | "saved";

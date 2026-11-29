@@ -4,7 +4,7 @@ test.beforeEach(async ({page}) => {
   await page.route("**/api/auth/registro", route => route.fulfill({status:201,contentType:"application/json",body:'{"ok":true}'}));
   await page.route("**/api/auth/providers", route => route.fulfill({contentType:"application/json",body:JSON.stringify({credentials:{id:"credentials",name:"Credenciales",type:"credentials",signinUrl:"/api/auth/signin/credentials",callbackUrl:"/api/auth/callback/credentials"}})}));
   await page.route("**/api/auth/csrf", route => route.fulfill({contentType:"application/json",body:'{"csrfToken":"test-only"}'}));
-  await page.route("**/api/auth/callback/credentials", route => route.fulfill({status:401,contentType:"application/json",body:JSON.stringify({url:"http://127.0.0.1:3000/log-in?error=CredentialsSignin"})}));
+  await page.route("**/api/auth/callback/credentials", route => route.fulfill({status:401,contentType:"application/json",body:JSON.stringify({url:"http://127.0.0.1:3000/iniciar-sesion?error=CredentialsSignin"})}));
   await page.route("**/api/auth/session", route => route.fulfill({contentType:"application/json",body:'null'}));
 });
 
@@ -32,7 +32,7 @@ async function png(page: Page, width = 20, height = 20, format = "image/png") {
 }
 
 test("registration handles server field errors, conflicts and non-JSON outages",async({page})=>{
-  await page.goto("/sign-up");await company(page);await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
+  await page.goto("/registro");await company(page);await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
   await page.route("**/api/auth/registro",route=>route.fulfill({status:400,contentType:"application/json",body:'{"error":"Datos inválidos","campos":["rfc"]}'}));
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("#rfc-error")).toBeVisible();await expect(page.locator("#rfc")).toBeFocused();
   await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
@@ -43,10 +43,10 @@ test("registration handles server field errors, conflicts and non-JSON outages",
 });
 
 test("pending registration blocks duplicate requests and anonymous panel stays protected",async({page})=>{
-  await page.goto("/sign-up");await company(page);await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
+  await page.goto("/registro");await company(page);await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
   let requests=0;await page.route("**/api/auth/registro",async route=>{requests++;await new Promise(resolve=>setTimeout(resolve,150));await route.fulfill({status:201,contentType:"application/json",body:'{"ok":true}'});});
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.getByRole("status")).toContainText("Empresa y cuenta creadas");expect(requests).toBe(1);
-  await page.goto("/panel");await expect(page).toHaveURL("/log-in");await expect(page.getByRole("heading",{name:"Iniciar sesión."})).toBeVisible();
+  await page.goto("/panel");await expect(page).toHaveURL("/iniciar-sesion");await expect(page.getByRole("heading",{name:"Iniciar sesión."})).toBeVisible();
 });
 
 test("navigation, real request contracts and no web storage persistence", async ({ page }) => {
@@ -68,7 +68,7 @@ test("navigation, real request contracts and no web storage persistence", async 
   await expect(page.getByRole("status")).toContainText("Ya puedes iniciar sesión");
   await expect(page.locator("#contraseniaAdmin")).toHaveValue("");
   await page.getByRole("link",{name:"Inicia sesión",exact:true}).click();
-  await expect(page).toHaveURL("/log-in");
+  await expect(page).toHaveURL("/iniciar-sesion");
   await expect(page.getByRole("heading", { name: "Iniciar sesión." })).toBeVisible();
   await page.locator("#correoAdmin").fill("demo@example.com");
   await page.locator("#contraseniaAdmin").fill("x");
@@ -83,7 +83,7 @@ test("navigation, real request contracts and no web storage persistence", async 
 });
 
 test("state dependency and password mismatch", async ({ page }) => {
-  await page.goto("/sign-up"); await company(page);
+  await page.goto("/registro"); await company(page);
   await page.locator("#estadoEmp").selectOption("01");
   await expect(page.locator("#municipioEmp")).toHaveValue("");
   await page.getByRole("button",{name:"Continuar"}).click();
@@ -96,13 +96,13 @@ test("state dependency and password mismatch", async ({ page }) => {
 });
 
 test("registration strength meter follows typing and login gives clear guidance", async ({ page }) => {
-  await page.goto("/log-in");
+  await page.goto("/iniciar-sesion");
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
   await expect(page.locator("#correoAdmin-error")).toContainText("Ingresa el correo de tu cuenta.");
   await expect(page.locator("#contraseniaAdmin-error")).toContainText("Ingresa tu contraseña para continuar.");
   await page.locator("#correoAdmin").fill("invalid");
   await expect(page.locator("#correoAdmin-error")).toContainText("nombre@empresa.com");
-  await page.goto("/sign-up"); await company(page);
+  await page.goto("/registro"); await company(page);
   await page.getByRole("button", { name: "Continuar" }).click();
   const meter = page.getByRole("meter", { name: "Fortaleza de la contraseña" });
   await expect(meter).toHaveAttribute("aria-valuenow", "0");
@@ -132,7 +132,7 @@ test("registration strength meter follows typing and login gives clear guidance"
 });
 
 test("untrusted text remains inert and confirmed registration locks repeated submissions", async ({ page }) => {
-  await page.goto("/sign-up"); await company(page);
+  await page.goto("/registro"); await company(page);
   await page.locator("#razonSocial").fill('<img src=x onerror="window.untrusted=true">');
   await page.getByRole("button",{name:"Continuar"}).click(); await admin(page);
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
@@ -143,7 +143,7 @@ test("untrusted text remains inert and confirmed registration locks repeated sub
 });
 
 test("logo decoding, rejection, remove and complete registration with logo", async ({ page }) => {
-  await page.goto("/sign-up"); await company(page);
+  await page.goto("/registro"); await company(page);
   const buffer = await png(page);
   const file = page.locator("#logo");
   await file.setInputFiles({name:"logo.png",mimeType:"image/png",buffer});
@@ -166,7 +166,7 @@ test("logo decoding, rejection, remove and complete registration with logo", asy
 });
 
 test("file limits and competing selections", async ({ page }) => {
-  await page.goto("/sign-up");
+  await page.goto("/registro");
   const file=page.locator("#logo");
   await file.setInputFiles({name:"empty.png",mimeType:"image/png",buffer:Buffer.alloc(0)});
   await expect(page.locator("#logo-error")).toContainText("2 MiB");
@@ -185,7 +185,7 @@ test("file limits and competing selections", async ({ page }) => {
 
 test("no JavaScript means no native submission", async ({ browser }) => {
   const context=await browser.newContext({javaScriptEnabled:false}); const page=await context.newPage();
-  await page.goto("http://127.0.0.1:3000/log-in");
+  await page.goto("http://127.0.0.1:3000/iniciar-sesion");
   await expect(page.locator("#correoAdmin")).toBeDisabled();
   await expect(page.getByRole("button",{name:"Iniciar sesión"})).toBeDisabled();
   expect(await page.locator("body").innerText()).toContain("Activa JavaScript para validar"); await context.close();
@@ -194,26 +194,26 @@ test("no JavaScript means no native submission", async ({ browser }) => {
 test("responsive pages, no excess scroll and saved previews", async ({ page }) => {
   for (const width of [320,375,768,1440]) {
     await page.setViewportSize({width,height:900});
-    for (const route of ["/","/log-in","/sign-up"]) {
+    for (const route of ["/","/iniciar-sesion","/registro"]) {
       await page.goto(route); await expect(page.locator("h1")).toBeVisible();
       await page.emulateMedia({reducedMotion:"reduce"});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
       if(route!=="/") {
         const gap=await page.evaluate(()=> {const a=document.querySelector(".form-container")!.getBoundingClientRect(); const b=document.querySelector(".auth-footer")!.getBoundingClientRect();return b.top-a.bottom;});
         expect(gap).toBeLessThan(35);
-        if(route==="/log-in") expect(await page.evaluate(()=>document.documentElement.scrollHeight)).toBeLessThanOrEqual(905);
+        if(route==="/iniciar-sesion") expect(await page.evaluate(()=>document.documentElement.scrollHeight)).toBeLessThanOrEqual(905);
       }
       if(width===375 || width===1440) await page.screenshot({path:`test-results/previews/${route.replaceAll("/","")||"welcome"}-${width}.png`,fullPage:true});
     }
   }
-  await page.setViewportSize({width:1440,height:900}); await page.goto("/sign-up");
+  await page.setViewportSize({width:1440,height:900}); await page.goto("/registro");
   await page.evaluate(()=>{document.documentElement.style.zoom="2";});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 
 test("brand contrast, focus, dark preference and touch controls", async ({ page }) => {
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
-  await page.goto("/log-in");
+  await page.goto("/iniciar-sesion");
   await page.getByRole("button",{name:"Iniciar sesión"}).click();
   await expect(page.locator("#correoAdmin")).toBeFocused();
   const checks=await page.evaluate(()=>{

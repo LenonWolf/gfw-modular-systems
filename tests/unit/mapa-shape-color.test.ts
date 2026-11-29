@@ -3,8 +3,8 @@ import {
   DEFAULT_SHAPE_COLOR,
   getShapeColor,
   withShapeColor,
-} from "@/app/mapa/shape-color";
-import type { Shape } from "@/app/mapa/types";
+} from "@/lib/mapas/shape-color";
+import type { Shape } from "@/lib/mapas/types";
 
 const shapes: Shape[] = [
   { id: 1, kind: "square", points: [-10, -10, 10, -10, 10, 10, -10, 10], fill: "#315c48" },

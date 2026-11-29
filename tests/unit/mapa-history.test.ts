@@ -3,8 +3,8 @@ import {
   createHistorySnapshot,
   popHistorySnapshot,
   pushHistorySnapshot,
-} from "@/app/mapa/history";
-import type { AreaRecord, Shape } from "@/app/mapa/types";
+} from "@/lib/mapas/history";
+import type { AreaRecord, Shape } from "@/lib/mapas/types";
 
 const createShape = (id: number): Shape => ({
   id,

@@ -7,10 +7,10 @@ export default function Home() {
       <header className="site-header">
         <Brand />
         <nav aria-label="Navegación principal">
-          <Link className="header-login" href="/log-in">
+          <Link className="header-login" href="/iniciar-sesion">
             Iniciar sesión
           </Link>
-          <Link className="button button-small" href="/sign-up">
+          <Link className="button button-small" href="/registro">
             Registrar empresa <Icon name="arrow" />
           </Link>
         </nav>
@@ -34,10 +34,10 @@ export default function Home() {
               organización.
             </p>
             <div className="hero-actions">
-              <Link href="/sign-up" className="button">
+              <Link href="/registro" className="button">
                 Registrar empresa <Icon name="arrow" />
               </Link>
-              <Link href="/log-in" className="secondary-link">
+              <Link href="/iniciar-sesion" className="secondary-link">
                 Iniciar sesión <span aria-hidden="true">↗</span>
               </Link>
             </div>

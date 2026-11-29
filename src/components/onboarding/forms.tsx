@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn, getSession } from "next-auth/react";
 import { registerAccount, RegistrationFailure } from "@/lib/client/registration";
+import { queueFlashToast, showToast } from "@/components/ui/toast";
 
 const subscribe = () => () => {};
 export const useHydrated = () =>
@@ -192,7 +193,7 @@ function Result({ registration = false }: { registration?: boolean }) {
             ? "Ya puedes iniciar sesión con tu cuenta de administrador."
             : "Tu cuenta está lista."}
         </p>
-        {registration && <Link href="/log-in" className="mt-3 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Ir a iniciar sesión</Link>}
+        {registration && <Link href="/iniciar-sesion" className="mt-3 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Ir a iniciar sesión</Link>}
       </div>
     </div>
   );
@@ -261,6 +262,10 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
       if (!result?.ok || result.error) { setRequestError("No pudimos iniciar sesión. Revisa tus datos e inténtalo de nuevo."); return; }
       if (!(await getSession())?.user) { setRequestError("No pudimos confirmar la sesión. Inténtalo de nuevo."); return; }
       if (!mounted.current) return;
+      queueFlashToast({
+        title: "Inicio de sesión exitoso",
+        description: "Sesión autenticada correctamente.",
+      });
       router.replace("/panel"); router.refresh();
     } catch { if (mounted.current) setRequestError("El servicio no está disponible. Inténtalo más tarde."); }
     finally {
@@ -530,6 +535,10 @@ export function RegistrationForm() {
       if (!mounted.current) return;
       setSuccess(true);
       setSubmitted(false);
+      showToast({
+        title: "Cuenta creada exitosamente",
+        description: "Ya puedes iniciar sesión con tu cuenta de administrador.",
+      });
       clearPreview(); setLogo(null); if (fileInput.current) fileInput.current.value = "";
       setValues((old) => ({
         ...old,

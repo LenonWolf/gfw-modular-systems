@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import MapControls from "@/app/mapa/MapControls";
-import { ApiError } from "@/app/mapa/cloud";
+import MapControls from "@/components/map/map-controls";
+import { ApiError } from "@/lib/mapas/cloud";
 import { DEFAULT_MAP_SIZE } from "@/lib/mapas/size";
-import type { Shape } from "@/app/mapa/types";
+import type { Shape } from "@/lib/mapas/types";
 const mock = vi.hoisted(() => ({ api: vi.fn(), save: vi.fn(), hydrate: vi.fn(), cache: vi.fn(), cached: vi.fn() }));
-vi.mock("@/app/mapa/cloud", () => ({
+vi.mock("@/lib/mapas/cloud", () => ({
   api: mock.api,
   saveWorkspace: mock.save,
   hydrate: mock.hydrate,
@@ -85,7 +85,7 @@ it("no permite editar y ofrece iniciar sesión cuando la sesión expiró", async
   renderControls();
 
   await screen.findByText(/Tu sesión expiró/);
-  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/iniciar-sesion");
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(true);
 });
 
@@ -97,7 +97,7 @@ it("ofrece iniciar sesión si guardar responde 401 sin borrar el borrador", asyn
   fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
 
   await screen.findByText(/Tu sesión expiró/);
-  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/iniciar-sesion");
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Mi mapa");
 });
 

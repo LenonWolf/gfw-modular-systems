@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { registroSchema } from "@/lib/validators/auth";
+import { registroSchema } from "@/lib/validation/onboarding";
 import { hashPassword } from "@/lib/password";
 import { registrarBitacora } from "@/lib/audit";
 import { Errores, conManejoErrores } from "@/lib/errors";

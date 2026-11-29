@@ -7,6 +7,7 @@ import { Brand, Icon } from "@/components/onboarding/visuals";
 import { eventDate, filterEvents, filterModules, resourceCounts, type PanelEvent, type PanelIdentity, type PanelResources } from "./panel-data";
 import { MapPreview } from "./map-preview";
 import { PanelAreas } from "./panel-areas";
+import { AdminCrudSection } from "./admin-crud";
 
 const sections = [
   { id: "overview", label: "Resumen", description: "Una perspectiva clara de tu organización." },
@@ -53,16 +54,16 @@ function EventList({ items }: { items: PanelEvent[] }) {
   </li>)}</ol> : <Empty>No hay actividad para esta consulta.</Empty>;
 }
 
-export function CompanyPanel({ identity, resources, preview = false, sessionAction, companyLogo, initialMapId, initialAreaId }: {
+export function CompanyPanel({ identity, resources, preview = false, sessionAction, companyLogo, initialMapId, initialAreaId, canManageAdmins }: {
   identity: PanelIdentity; resources: PanelResources; preview?: boolean; sessionAction: ReactNode; companyLogo: ReactNode;
-  initialMapId?: string; initialAreaId?: string;
+  initialMapId?: string; initialAreaId?: string; canManageAdmins?: boolean;
 }) {
-  return <MotionConfig reducedMotion="user"><PanelContent identity={identity} resources={resources} preview={preview} sessionAction={sessionAction} companyLogo={companyLogo} initialMapId={initialMapId} initialAreaId={initialAreaId} /></MotionConfig>;
+  return <MotionConfig reducedMotion="user"><PanelContent identity={identity} resources={resources} preview={preview} sessionAction={sessionAction} companyLogo={companyLogo} initialMapId={initialMapId} initialAreaId={initialAreaId} canManageAdmins={canManageAdmins} /></MotionConfig>;
 }
 
-function PanelContent({ identity, resources, preview, sessionAction, companyLogo, initialMapId, initialAreaId }: {
+function PanelContent({ identity, resources, preview, sessionAction, companyLogo, initialMapId, initialAreaId, canManageAdmins }: {
   identity: PanelIdentity; resources: PanelResources; preview: boolean; sessionAction: ReactNode; companyLogo: ReactNode;
-  initialMapId?: string; initialAreaId?: string;
+  initialMapId?: string; initialAreaId?: string; canManageAdmins?: boolean;
 }) {
   const validInitialMap = resources.maps.some((item) => item.id === initialMapId) ? initialMapId : undefined;
   const [section, setSection] = useState<Section>(validInitialMap ? "maps" : "overview");
@@ -150,7 +151,7 @@ function PanelContent({ identity, resources, preview, sessionAction, companyLogo
           </div>}
           {section === "activity" && !resources.events && <Unavailable title="Bitácora aún no disponible">Aquí podrás consultar quién creó, actualizó o consultó tus mapas y módulos, con fecha y hora. Esta sección se habilitará en una próxima versión.</Unavailable>}
           {section === "activity" && resources.events && <div className="grid gap-6"><div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,220px)_auto]"><label className="text-sm font-medium">Buscar entidad<input className={field} type="search" value={eventQuery} onChange={(event) => setEventQuery(event.target.value)} placeholder="Mapa o módulo" /></label><label className="text-sm font-medium">Acción<select className={field} value={eventAction} onChange={(event) => setEventAction(event.target.value)}>{["Todas", "Creación", "Actualización", "Acceso", "Seguridad", "Consulta"].map((action) => <option key={action}>{action}</option>)}</select></label><button type="button" className={control} onClick={() => { setEventQuery(""); setEventAction("Todas"); }}>Limpiar filtros</button></div><section className={card}><h2 className="text-lg font-medium">{preview ? "Historial de ejemplo" : "Historial"}</h2><p className="mt-2 text-xs leading-6">Solo lectura · Horarios en UTC{preview ? " · Estos eventos no representan acciones de tu cuenta." : ""}</p><EventList items={events} /></section></div>}
-          {section === "account" && <div className="grid items-start gap-6 xl:grid-cols-2"><section className={card}><p className={small}>{preview ? "Empresa ficticia" : "Empresa de tu sesión"}</p><div className="mt-6 flex flex-wrap items-center gap-4">{companyLogo}<h2 className="min-w-0 flex-1 basis-44 break-words text-2xl font-medium">{identity.company}</h2></div><p className="mt-6 flex items-start gap-2 break-words text-sm leading-7"><Icon name="pin" />{identity.location}</p></section><section className={card}><p className={small}>{preview ? "Cuenta ficticia" : "Cuenta de tu sesión"}</p><h2 className="mt-3 text-xl font-medium">Datos del administrador</h2><dl className="mt-6 grid gap-5">{[["Nombre", identity.name], ["Correo", identity.email], ["Rol", identity.role]].map(([label, value]) => <div key={label}><dt className="text-xs">{label}</dt><dd className="mt-2 break-all text-sm font-medium leading-6">{value}</dd></div>)}</dl><p className="mt-6 border-t border-forest/30 pt-4 text-xs leading-6">Vista de consulta. La edición de los datos de la empresa y la cuenta aún no está disponible.</p></section></div>}
+          {section === "account" && <div className="grid gap-6"><div className="grid items-start gap-6 xl:grid-cols-2"><section className={card}><p className={small}>{preview ? "Empresa ficticia" : "Empresa de tu sesión"}</p><div className="mt-6 flex flex-wrap items-center gap-4">{companyLogo}<h2 className="min-w-0 flex-1 basis-44 break-words text-2xl font-medium">{identity.company}</h2></div><p className="mt-6 flex items-start gap-2 break-words text-sm leading-7"><Icon name="pin" />{identity.location}</p></section><section className={card}><p className={small}>{preview ? "Cuenta ficticia" : "Cuenta de tu sesión"}</p><h2 className="mt-3 text-xl font-medium">Datos del administrador</h2><dl className="mt-6 grid gap-5">{[["Nombre", identity.name], ["Correo", identity.email], ["Rol", identity.role]].map(([label, value]) => <div key={label}><dt className="text-xs">{label}</dt><dd className="mt-2 break-all text-sm font-medium leading-6">{value}</dd></div>)}</dl><p className="mt-6 border-t border-forest/30 pt-4 text-xs leading-6">Vista de consulta. La edición de los datos de la empresa y la cuenta aún no está disponible.</p></section></div><AdminCrudSection preview={preview} currentEmail={identity.email} currentRole={identity.role} canManageInitial={canManageAdmins} /></div>}
         </motion.div>
         <footer className="mt-8 flex flex-wrap justify-between gap-3 border-t border-forest/30 pt-5 text-xs leading-6"><span>SCRE · Sistema modular</span><span>{preview ? "Consulta de recursos de ejemplo" : "Seguridad por diseño."}</span></footer>
       </main>
