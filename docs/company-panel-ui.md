@@ -79,4 +79,4 @@ las nueve del panel se repitieron tras corregir la hidratación. Typegen, TypeSc
 build y validación estricta de OpenSpec aprobados. Lint sin errores, con dos avisos
 previos de variables no utilizadas en los scripts locales de wireframes.
 Con `next start` en un puerto separado, `/preview/panel` devolvió 404 sin ejemplos
-y `/panel?preview=true&demo=true` devolvió 307 hacia `/log-in`.
+y `/panel?preview=true&demo=true` devolvió 307 hacia `/iniciar-sesion`.

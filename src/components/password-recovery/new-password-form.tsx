@@ -71,7 +71,7 @@ export function NewPasswordForm() {
     setRequestError("");
     try {
       await restablecer(values.nuevaContrasenia, values.confirmarContrasenia);
-      router.replace("/log-in?recuperada=1");
+      router.replace("/iniciar-sesion?recuperada=1");
     } catch (failure) {
       const detalle = failure instanceof RecoveryFailure ? failure : null;
       if (detalle?.options.motivo) {

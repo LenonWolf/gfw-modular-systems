@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SelectionSizeControl } from "@/app/mapa/selection-size-control";
+import { SelectionSizeControl } from "@/components/map/selection-size-control";
 
 describe("SelectionSizeControl", () => {
   afterEach(cleanup);

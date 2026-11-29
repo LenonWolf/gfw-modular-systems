@@ -15,8 +15,8 @@ import {
   updateAreaName,
   updateAreaShape,
   upsertArea,
-} from "@/app/mapa/area-storage";
-import { validateAreaImageFile } from "@/app/mapa/area-image";
+} from "@/lib/mapas/area-storage";
+import { validateAreaImageFile } from "@/lib/mapas/area-image";
 
 const image = "data:image/png;base64,iVBORw0KGgo=";
 

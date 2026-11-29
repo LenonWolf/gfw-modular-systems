@@ -41,7 +41,7 @@ it("carga los mapas y la bitácora real de la empresa sin módulos de ejemplo", 
 });
 
 it("preserves anonymous redirects, inactive denial and unexpected failures", async () => {
-  mocks.account.mockResolvedValue(null); await expect(PanelPage()).rejects.toThrow("redirect"); expect(mocks.redirect).toHaveBeenCalledWith("/log-in");
+  mocks.account.mockResolvedValue(null); await expect(PanelPage()).rejects.toThrow("redirect"); expect(mocks.redirect).toHaveBeenCalledWith("/iniciar-sesion");
   mocks.account.mockRejectedValue(new AppError(403, "Acceso no disponible"));
   const denied = await PanelPage(); expect(JSON.stringify(denied)).toContain("Acceso no disponible");
   mocks.account.mockRejectedValue(new Error("service failure")); await expect(PanelPage()).rejects.toThrow("service failure");

@@ -2,10 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import prisma from "@/lib/prisma";
 
-// rutas que solo puede ver un admin con sesion
-const RUTAS_PRIVADAS = ["/panel", "/map"];
-// rutas que no tiene sentido ver si ya iniciaste sesion
-const RUTAS_AUTH = ["/log-in", "/sign-up"];
+const RUTAS_PRIVADAS = ["/panel", "/mapa"];
+const RUTAS_AUTH = ["/iniciar-sesion", "/registro"];
 
 function coincide(pathname: string, rutas: string[]) {
     return rutas.some((r) => pathname === r || pathname.startsWith(`${r}/`));
@@ -49,11 +47,11 @@ export async function proxy(req: NextRequest) {
     
     const tieneToken = Boolean(token?.idAdmin) && token?.invalido !== true;
     
-    // 1. sin sesion intentando entrar a una ruta privada -> /log-in
+    // 1. sin sesion intentando entrar a una ruta privada -> /iniciar-sesion
     if (esPrivada && !tieneToken) {
-        return NextResponse.redirect(new URL("/log-in", req.url));
+        return NextResponse.redirect(new URL("/iniciar-sesion", req.url));
     }
-    // 2. con sesion intentando entrar a /log-in o /sign-up -> /panel; se revisa en la base para no mandar al panel una sesion ya invalidada
+    // 2. con sesion intentando entrar a /iniciar-sesion o /registro -> /panel; se revisa en la base para no mandar al panel una sesion ya invalidada
     if (esAuth && token && tieneToken && (await sesionVigente(token.idAdmin, token.credV))) {
         return NextResponse.redirect(new URL("/panel", req.url));
     }
@@ -62,5 +60,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-    matcher: ["/panel/:path*", "/mapa/:path*", "/log-in", "/sign-up"],
+    matcher: ["/panel/:path*", "/mapa/:path*", "/iniciar-sesion", "/registro"],
 };

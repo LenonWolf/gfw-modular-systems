@@ -73,11 +73,11 @@ async function login(request, data, password = data.contrasenia) {
 }
 async function signout(request) {
   const { csrfToken } = await (await request("/api/auth/csrf")).json();
-  await request("/api/auth/signout", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrfToken, callbackUrl: `${origin}/log-in`, json: "true" }) });
+  await request("/api/auth/signout", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrfToken, callbackUrl: `${origin}/iniciar-sesion`, json: "true" }) });
 }
 
 try {
-  check("anonymous panel redirects to login", (await anonymous("/panel")).headers.get("location") === "/log-in");
+  check("anonymous panel redirects to login", (await anonymous("/panel")).headers.get("location") === "/iniciar-sesion");
   check("anonymous logo is private", (await anonymous("/api/empresa/logo")).status === 401);
   const a = fixture("a"), b = fixture("b");
   for (const data of [a, b]) {
@@ -112,7 +112,7 @@ try {
   check("panel displays only authenticated company", response.status === 200 && html.includes(a.correoAdmin) && html.includes(a.razonSocial) && !html.includes(b.razonSocial));
   check("panel is not publicly cached", !/public|s-maxage/.test(response.headers.get("cache-control") ?? ""));
   check("client company parameter does not select another logo", (await request(`/api/empresa/logo?idEmp=${other.idEmp}`)).status === 404);
-  for (const path of ["/log-in", "/sign-up"]) check("authenticated public access redirects to panel", (await request(path)).headers.get("location") === "/panel");
+  for (const path of ["/iniciar-sesion", "/registro"]) check("authenticated public access redirects to panel", (await request(path)).headers.get("location") === "/panel");
   await db.empresa.update({ where: { idEmp: account.idEmp }, data: { estatusEmp: "INACTIVO" } });
   const denied = await request("/panel"), deniedHtml = await denied.text();
   check("inactive company cannot see protected data", deniedHtml.includes("Acceso no disponible") && !deniedHtml.includes(a.correoAdmin));
@@ -129,10 +129,10 @@ try {
   check("audit contains no password or hash", !JSON.stringify(events).includes(a.contrasenia) && !JSON.stringify(events).includes(account.contraseniaAdmin));
   await signout(request);
   check("logout removes session", !(await (await request("/api/auth/session")).json())?.user);
-  check("panel protected after logout", (await request("/panel")).headers.get("location") === "/log-in");
+  check("panel protected after logout", (await request("/panel")).headers.get("location") === "/iniciar-sesion");
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
-  await page.goto(`${origin}/log-in`);
+  await page.goto(`${origin}/iniciar-sesion`);
   await page.locator("#correoAdmin").fill(a.correoAdmin);
   await page.locator("#contraseniaAdmin").fill(a.contrasenia);
   await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();
@@ -145,11 +145,11 @@ try {
   const sessionCookies = (await page.context().cookies()).filter(cookie => cookie.name.includes("session-token"));
   check("no credentials in web storage", ![a.contrasenia, a.correoAdmin, account.contraseniaAdmin, ...sessionCookies.map(cookie => cookie.value)].some(secret => stored.includes(secret)));
   await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
-  await expect(page).toHaveURL(`${origin}/log-in`, { timeout: 15000 });
+  await expect(page).toHaveURL(`${origin}/iniciar-sesion`, { timeout: 15000 });
   await page.goBack();
   await expect(page.getByRole("heading", { name: a.razonSocial, exact: true })).toHaveCount(0);
   await page.goto(`${origin}/panel`);
-  await expect(page).toHaveURL(`${origin}/log-in`);
+  await expect(page).toHaveURL(`${origin}/iniciar-sesion`);
   check("real browser logout and back navigation stay protected", true);
   report.passed = true;
 } catch (error) {

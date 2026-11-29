@@ -2,7 +2,7 @@ import "server-only";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import prisma from "./prisma";
-import { loginSchema } from "./validators/auth";
+import { loginSchema } from "@/lib/validation/onboarding";
 import { verifyPassword, verifyPasswordDummy } from "./password";
 import { registrarBitacora } from "./audit";
 
@@ -38,7 +38,7 @@ export const authOptions: NextAuthOptions = {
   secret,
   session: { strategy: "jwt", maxAge: 60 * 60 * 8 }, // 8 horas
   useSecureCookies: process.env.NODE_ENV === "production", // Secure
-  pages: { signIn: "/log-in", error: "/log-in" },
+  pages: { signIn: "/iniciar-sesion", error: "/iniciar-sesion" },
 
   providers: [
     CredentialsProvider({

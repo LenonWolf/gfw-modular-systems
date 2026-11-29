@@ -17,7 +17,7 @@ export default async function PanelPage({ searchParams }: { searchParams?: Promi
     if (!(error instanceof AppError) || error.status !== 403) throw error;
     return <main id="main-content" className="mx-auto max-w-lg px-6 py-16"><h1 className="text-2xl">Acceso no disponible</h1><p className="my-5">Tu cuenta no tiene acceso a una empresa activa.</p><LogoutButton /></main>;
   }
-  if (!account) redirect("/log-in");
+  if (!account) redirect("/iniciar-sesion");
   const { empresa } = account;
   const state = states.find((s) => s.id === empresa.estadoEmp);
   const municipality = state?.municipalities.find((m) => m.id === empresa.municipioEmp);

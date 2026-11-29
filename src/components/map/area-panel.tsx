@@ -7,8 +7,8 @@ import {
   getAreaStorageSnapshot,
   parseAreaStorageSnapshot,
   subscribeAreaStorage,
-} from "./area-storage";
-import type { Shape } from "./types";
+} from "@/lib/mapas/area-storage";
+import type { Shape } from "@/lib/mapas/types";
 
 export default function AreaPanel({
   open,
