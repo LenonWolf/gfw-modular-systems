@@ -94,6 +94,7 @@ try {
     second[field] = first[field];
     const results = await Promise.all([register(first), register(second)]);
     check(`concurrent ${field} duplicate creates only one account`, results.map(result => result.status).sort().join(",") === "201,409");
+    check(`concurrent ${field} duplicate creates only one account`, results.map(result => result.status).sort((a, b) => a - b).join(",") === "201,409");
     const conflict = results.find(result => result.status === 409);
     check(`concurrent ${field} conflict is generic`, Object.keys(conflict.body ?? {}).join(",") === "error" && !Object.values(first).some(value => String(conflict.body?.error).includes(value)));
     check(`concurrent ${field} leaves no orphan company`, await db.empresa.count({ where: { correoEmp: { in: [first.correoEmp, second.correoEmp] } } }) === 1);
