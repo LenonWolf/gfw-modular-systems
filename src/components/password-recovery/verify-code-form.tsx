@@ -52,6 +52,20 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
   const pendiente = useRef(false);
 
   useEffect(() => {
+    if (!soporte) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSoporte(false);
+        botonSoporte.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [soporte]);
+
+  useEffect(() => {
     if (espera <= 0) return;
     const id = setTimeout(() => setEspera((s) => s - 1), 1000);
     return () => clearTimeout(id);
@@ -202,15 +216,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
             >
               {busy ? "Verificando…" : "Verificar"}
             </Button>
-            <div
-              className="text-sm text-deep"
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && soporte) {
-                  setSoporte(false);
-                  botonSoporte.current?.focus();
-                }
-              }}
-            >
+            <div className="text-sm text-deep">
               ¿Problemas para iniciar sesión?{" "}
               <button
                 ref={botonSoporte}
