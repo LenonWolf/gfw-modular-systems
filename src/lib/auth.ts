@@ -2,7 +2,7 @@ import "server-only";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import prisma from "./prisma";
-import { loginSchema } from "./validators/auth";
+import { loginSchema } from "@/lib/validation/onboarding";
 import { verifyPassword, verifyPasswordDummy } from "./password";
 import { registrarBitacora } from "./audit";
 

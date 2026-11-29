@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readRegistration } from "@/lib/server/registration-request";
 import { registerAccount, RegistrationFailure } from "@/lib/client/registration";
 import { registrationPayload } from "@/lib/contracts/onboarding";
-import { registroSchema } from "@/lib/validators/auth";
+import { registroSchema } from "@/lib/validation/onboarding";
 
 const values = { razonSocial: "Empresa QA", correoEmp: "QA@EXAMPLE.COM", rfc: "ABC200101AB1", giro: "Consultoría", estadoEmp: "16", municipioEmp: "16053", nombreAdmin: "María Ejemplo", correoAdmin: "ADMIN@EXAMPLE.COM", contraseniaAdmin: "Una frase de prueba 2026!", confirmarContrasenia: "Una frase de prueba 2026!" };
 const req = (body: BodyInit, type = "application/json", origin = "http://localhost:3000") => new Request("http://localhost:3000/api/auth/registro", { method: "POST", headers: { origin, "Content-Type": type }, body });
