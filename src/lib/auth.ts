@@ -10,7 +10,7 @@ import { registrarBitacora } from "./audit";
 
 const MAX_INTENTOS = 5; // RS-01
 const BLOQUEO_MS = 15 * 60 * 1000; // 15 minutos
-export const DURACION_SESION_SEGUNDOS = 30 * 60; // 30 minutos (pon 60 para pruebas locales)
+export const DURACION_SESION_SEGUNDOS =  60; // 30 minutos (pon 60 para pruebas locales)
 const DURACION_SESION_MS = DURACION_SESION_SEGUNDOS * 1000;
 const DURACION_REVALIDACION_SEGUNDOS = 60 * 60 * 2;
 const DURACION_REVALIDACION_MS = DURACION_REVALIDACION_SEGUNDOS * 1000;

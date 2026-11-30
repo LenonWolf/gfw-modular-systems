@@ -87,15 +87,49 @@ export function SessionTimeoutGuard({
       }
     };
     const handleFocus = () => evaluateSessionState();
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+
+      void (async () => {
+        try {
+          const session = await getSession();
+          const now = Date.now();
+          if (
+            !session?.user?.idAdmin ||
+            session.user.email !== correo ||
+            session.invalido ||
+            session.authError ||
+            typeof session.expiraEn !== "number" ||
+            now >= session.expiraEn ||
+            typeof session.revalidableHasta !== "number" ||
+            now >= session.revalidableHasta
+          ) {
+            await forceLogout();
+            return;
+          }
+
+          setExpiraEn(session.expiraEn);
+          setRevalidableHasta(session.revalidableHasta);
+          setModalOpen(false);
+        } catch (failure) {
+          console.error("[SESSION_TIMEOUT_PAGESHOW]", {
+            type: failure instanceof Error ? failure.name : "UnknownError",
+          });
+          await forceLogout();
+        }
+      })();
+    };
 
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("focus", handleFocus);
+    window.addEventListener("pageshow", handlePageShow);
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("pageshow", handlePageShow);
     };
-  }, [evaluateSessionState]);
+  }, [correo, evaluateSessionState, forceLogout]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -187,7 +221,7 @@ export function SessionTimeoutGuard({
 
   return (
     <>
-      {children}
+      <div inert={modalOpen}>{children}</div>
 
       <dialog
         ref={dialogRef}
@@ -195,6 +229,11 @@ export function SessionTimeoutGuard({
         aria-labelledby="session-timeout-title"
         aria-describedby="session-timeout-description"
         onCancel={(event) => event.preventDefault()}
+        onClose={() => {
+          if (modalOpen && !dialogRef.current?.open) {
+            dialogRef.current?.showModal();
+          }
+        }}
       >
         <h2
           id="session-timeout-title"

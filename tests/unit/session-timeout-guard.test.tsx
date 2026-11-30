@@ -52,8 +52,11 @@ afterEach(() => {
 });
 
 it("abre un diálogo bloqueante al expirar y mantiene montados los hijos", async () => {
-  render(page(Date.now() + 1000, Date.now() + 2 * 60 * 60 * 1000));
+  const { container } = render(
+    page(Date.now() + 1000, Date.now() + 2 * 60 * 60 * 1000),
+  );
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(container.firstElementChild?.hasAttribute("inert")).toBe(false);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
@@ -62,11 +65,18 @@ it("abre un diálogo bloqueante al expirar y mantiene montados los hijos", async
   const dialog = screen.getByRole("dialog") as HTMLDialogElement;
   expect(dialog.open).toBe(true);
   expect(screen.getByText("Mapa sin guardar")).toBeTruthy();
+  expect(container.firstElementChild?.hasAttribute("inert")).toBe(true);
   expect(document.activeElement).toBe(screen.getByLabelText("Contraseña"));
 
   const cancel = new Event("cancel", { cancelable: true });
   fireEvent(dialog, cancel);
   expect(cancel.defaultPrevented).toBe(true);
+  expect(dialog.open).toBe(true);
+
+  act(() => {
+    dialog.close();
+    fireEvent(dialog, new Event("close"));
+  });
   expect(dialog.open).toBe(true);
 });
 
@@ -117,6 +127,46 @@ it("cierra la sesión al alcanzar el límite absoluto de revalidación", async (
     await vi.advanceTimersByTimeAsync(1000);
   });
 
+  expect(mocks.signOut).toHaveBeenCalledWith({ redirect: false });
+  expect(mocks.replace).toHaveBeenCalledWith("/iniciar-sesion");
+});
+
+it("valida la sesión al restaurar desde bfcache y cierra si ya expiró", async () => {
+  mocks.getSession.mockResolvedValueOnce({
+    user: { idAdmin: "admin-1", email: account },
+    invalido: false,
+    authError: false,
+    expiraEn: Date.now() - 1,
+    revalidableHasta: Date.now() + 60_000,
+  });
+  render(page(Date.now() + 60_000, Date.now() + 2 * 60 * 60 * 1000));
+  const event = new Event("pageshow");
+  Object.defineProperty(event, "persisted", { value: true });
+
+  await act(async () => {
+    window.dispatchEvent(event);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mocks.getSession).toHaveBeenCalledTimes(1);
+  expect(mocks.signOut).toHaveBeenCalledWith({ redirect: false });
+  expect(mocks.replace).toHaveBeenCalledWith("/iniciar-sesion");
+});
+
+it("cierra la sesión al restaurar desde bfcache sin una sesión válida", async () => {
+  mocks.getSession.mockResolvedValueOnce(null);
+  render(page(Date.now() + 60_000, Date.now() + 2 * 60 * 60 * 1000));
+  const event = new Event("pageshow");
+  Object.defineProperty(event, "persisted", { value: true });
+
+  await act(async () => {
+    window.dispatchEvent(event);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mocks.getSession).toHaveBeenCalledTimes(1);
   expect(mocks.signOut).toHaveBeenCalledWith({ redirect: false });
   expect(mocks.replace).toHaveBeenCalledWith("/iniciar-sesion");
 });
