@@ -72,6 +72,13 @@ const ADMIN_SESSION = {
   },
 };
 
+const SUPERADMIN_SESSION = {
+  ...ADMIN_SESSION,
+  idAdmin: "44444444-4444-4444-8444-444444444444",
+  correoAdmin: "superadmin@empresa.com",
+  rolAdmin: "SUPERADMIN" as const,
+};
+
 const OPERADOR_SESSION = {
   ...ADMIN_SESSION,
   idAdmin: "22222222-2222-4222-8222-222222222222",
@@ -250,6 +257,57 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     expect(auditPayload).not.toContain("$2b$12$fakehashedpassword");
   });
 
+  it("SUPERADMIN puede crear ambos roles asignables y ADMIN_EMPRESA no puede crear otro ADMIN_EMPRESA ni SUPERADMIN", async () => {
+    for (const [index, rolAdmin] of (["OPERADOR", "ADMIN_EMPRESA"] as const).entries()) {
+      mocks.account.mockResolvedValueOnce(SUPERADMIN_SESSION);
+      mocks.findUnique.mockResolvedValueOnce(null);
+      mocks.create.mockResolvedValueOnce({
+        idAdmin: TARGET_ADMIN_ID,
+        nombreAdmin: "Nuevo integrante",
+        correoAdmin: `nuevo-${index}@empresa.com`,
+        rolAdmin,
+        esEncargado: false,
+      });
+
+      const response = await POST(
+        jsonPostRequest({
+          nombreAdmin: "Nuevo integrante",
+          correoAdmin: `nuevo-${index}@empresa.com`,
+          contrasenia: "ClaveSuperSegura2026!",
+          rolAdmin,
+        }),
+      );
+      expect(response.status).toBe(201);
+      expect(mocks.create).toHaveBeenNthCalledWith(
+        index + 1,
+        expect.objectContaining({
+          data: expect.objectContaining({ rolAdmin }),
+        }),
+      );
+    }
+
+    const forbiddenAdminRole = await POST(
+      jsonPostRequest({
+        nombreAdmin: "Administrador no permitido",
+        correoAdmin: "admin-no-permitido@empresa.com",
+        contrasenia: "ClaveSuperSegura2026!",
+        rolAdmin: "ADMIN_EMPRESA",
+      }),
+    );
+    const forbiddenSuperAdminRole = await POST(
+      jsonPostRequest({
+        nombreAdmin: "Superadministrador no permitido",
+        correoAdmin: "super-no-permitido@empresa.com",
+        contrasenia: "ClaveSuperSegura2026!",
+        rolAdmin: "SUPERADMIN",
+      }),
+    );
+
+    expect(forbiddenAdminRole.status).toBe(403);
+    expect(forbiddenSuperAdminRole.status).toBe(403);
+    expect(mocks.hashPassword).toHaveBeenCalledTimes(2);
+  });
+
   it("POST rechaza con 403 si el usuario es OPERADOR y con 409 si el correo ya existe", async () => {
     mocks.account.mockResolvedValueOnce(OPERADOR_SESSION);
     const forbiddenRes = await POST(jsonPostRequest({}));
@@ -268,12 +326,12 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     expect(conflictRes.status).toBe(409);
   });
 
-  it("DELETE elimina un integrante de la misma empresa y bloquea auto-eliminación, baja del titular o de un SUPERADMIN", async () => {
-    // 1. Auto-eliminación bloqueada (400)
+  it("DELETE elimina integrantes de menor rango y bloquea auto-eliminación, titular y rangos iguales o superiores", async () => {
+    // 1. Auto-eliminación bloqueada (403)
     const selfRes = await DELETE(deleteRequest(ADMIN_SESSION.idAdmin), {
       params: Promise.resolve({ id: ADMIN_SESSION.idAdmin }),
     });
-    expect(selfRes.status).toBe(400);
+    expect(selfRes.status).toBe(403);
 
     // 2. Baja del encargado titular bloqueada (403)
     mocks.findFirst.mockResolvedValueOnce({
@@ -301,7 +359,20 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     });
     expect(superAdminRes.status).toBe(403);
 
-    // 4. Intento IDOR de eliminar un UUID de otra empresa (findFirst con idEmp devuelve null -> 404)
+    // 4. Una cuenta del mismo rango también está protegida
+    mocks.findFirst.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Administrador par",
+      correoAdmin: "par@empresa.com",
+      rolAdmin: "ADMIN_EMPRESA",
+      esEncargado: false,
+    });
+    const peerAdminRes = await DELETE(deleteRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(peerAdminRes.status).toBe(403);
+
+    // 5. Intento IDOR de eliminar un UUID de otra empresa -> 404
     mocks.findFirst.mockResolvedValueOnce(null);
     const idorRes = await DELETE(deleteRequest(TARGET_ADMIN_ID), {
       params: Promise.resolve({ id: TARGET_ADMIN_ID }),
@@ -313,7 +384,7 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       }),
     );
 
-    // 5. Eliminación exitosa (200)
+    // 6. Eliminación exitosa de un operador (200)
     mocks.findFirst.mockResolvedValueOnce({
       idAdmin: TARGET_ADMIN_ID,
       nombreAdmin: "Operador Temporal",
@@ -420,11 +491,11 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     });
     expect(opForbidden.status).toBe(403);
 
-    // 5. Auto-desbloqueo bloqueado -> 400
+    // 5. Auto-desbloqueo bloqueado -> 403
     const selfPatch = await PATCH(patchRequest(ADMIN_SESSION.idAdmin), {
       params: Promise.resolve({ id: ADMIN_SESSION.idAdmin }),
     });
-    expect(selfPatch.status).toBe(400);
+    expect(selfPatch.status).toBe(403);
 
     // 6. Modificación sobre SUPERADMIN o esEncargado bloqueada -> 403
     mocks.findFirst.mockResolvedValueOnce({
@@ -451,14 +522,27 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     });
     expect(encargadoPatch.status).toBe(403);
 
-    // 7. IDOR: cuenta de otra empresa -> 404
+    // 7. Cuenta ADMIN_EMPRESA del mismo rango (no titular) -> 403
+    mocks.findFirst.mockResolvedValueOnce({
+      idAdmin: TARGET_ADMIN_ID,
+      nombreAdmin: "Administrador par",
+      correoAdmin: "par@empresa.com",
+      rolAdmin: "ADMIN_EMPRESA",
+      esEncargado: false,
+    });
+    const peerAdminPatch = await PATCH(patchRequest(TARGET_ADMIN_ID), {
+      params: Promise.resolve({ id: TARGET_ADMIN_ID }),
+    });
+    expect(peerAdminPatch.status).toBe(403);
+
+    // 8. IDOR: cuenta de otra empresa -> 404
     mocks.findFirst.mockResolvedValueOnce(null);
     const idorPatch = await PATCH(patchRequest(TARGET_ADMIN_ID), {
       params: Promise.resolve({ id: TARGET_ADMIN_ID }),
     });
     expect(idorPatch.status).toBe(404);
 
-    // 8. Desbloqueo exitoso -> 200, limpia intentosFallidos y bloqueadoHasta y registra DESBLOQUEO_ADMIN
+    // 9. Desbloqueo exitoso -> 200, limpia intentosFallidos y bloqueadoHasta y registra DESBLOQUEO_ADMIN
     mocks.findFirst.mockResolvedValueOnce({
       idAdmin: TARGET_ADMIN_ID,
       nombreAdmin: "Valeria Bloqueada",
@@ -500,7 +584,7 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     );
   });
 
-  it("PATCH permite cambiar el rol entre OPERADOR y ADMIN_EMPRESA, rechaza escalada a SUPERADMIN y registra CAMBIO_ROL_ADMIN", async () => {
+  it("PATCH prohíbe al ADMIN_EMPRESA promover y permite al SUPERADMIN cambiar el rol de una cuenta inferior", async () => {
     // 1. Intento de escalar rol a SUPERADMIN -> rechazado por Zod (400)
     const escalateRes = await PATCH(
       patchRequest(TARGET_ADMIN_ID, { accion: "cambiar_rol", rolAdmin: "SUPERADMIN" }),
@@ -508,7 +592,15 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     );
     expect(escalateRes.status).toBe(400);
 
-    // 2. Cambio válido de OPERADOR a ADMIN_EMPRESA -> 200 y bitácora CAMBIO_ROL_ADMIN
+    // 2. ADMIN_EMPRESA no puede promover a su mismo rango
+    const forbiddenPromotion = await PATCH(
+      patchRequest(TARGET_ADMIN_ID, { accion: "cambiar_rol", rolAdmin: "ADMIN_EMPRESA" }),
+      { params: Promise.resolve({ id: TARGET_ADMIN_ID }) },
+    );
+    expect(forbiddenPromotion.status).toBe(403);
+
+    // 3. SUPERADMIN puede promover un OPERADOR a ADMIN_EMPRESA
+    mocks.account.mockResolvedValueOnce(SUPERADMIN_SESSION);
     mocks.findFirst.mockResolvedValueOnce({
       idAdmin: TARGET_ADMIN_ID,
       nombreAdmin: "Valeria Operación",
@@ -542,7 +634,7 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     expect(mocks.registrarBitacora).toHaveBeenCalledWith(
       expect.objectContaining({
         idEmp: ADMIN_SESSION.empresa.idEmp,
-        idAdmin: ADMIN_SESSION.idAdmin,
+        idAdmin: SUPERADMIN_SESSION.idAdmin,
         accion: "CAMBIO_ROL_ADMIN",
         entidad: "Administrador",
         detalle: {
@@ -581,7 +673,7 @@ describe("Componente UI AdminCrudSection", () => {
     render(
       <AdminCrudSection
         currentEmail="titular@empresa.com"
-        currentRole="Administrador de empresa"
+        currentRole="ADMIN_EMPRESA"
         canManageInitial={true}
         initialAdmins={initialAdmins}
       />,
@@ -589,6 +681,12 @@ describe("Componente UI AdminCrudSection", () => {
 
     expect(screen.getByText("Admin Titular")).toBeTruthy();
     expect(screen.getByText("Valeria Operación")).toBeTruthy();
+    expect(
+      (screen.getByLabelText("Correo electrónico") as HTMLInputElement).autocomplete,
+    ).toBe("off");
+    expect(
+      (screen.getByLabelText("Contraseña inicial") as HTMLInputElement).autocomplete,
+    ).toBe("new-password");
 
     // Crear nuevo integrante
     fetchMock.mockResolvedValueOnce({
@@ -646,7 +744,7 @@ describe("Componente UI AdminCrudSection", () => {
     render(
       <AdminCrudSection
         currentEmail="valeria@empresa.com"
-        currentRole="Operador"
+        currentRole="OPERADOR"
         canManageInitial={false}
         initialAdmins={initialAdmins}
       />,
@@ -654,6 +752,86 @@ describe("Componente UI AdminCrudSection", () => {
 
     expect(screen.getByText(/Tu cuenta tiene permisos de solo lectura/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Eliminar a/ })).toBeNull();
+  });
+
+  it("filtra roles y acciones de acuerdo con la jerarquía, titularidad y cuenta propia", () => {
+    const roleHierarchyAdmins: PanelAdmin[] = [
+      {
+        idAdmin: ADMIN_SESSION.idAdmin,
+        nombreAdmin: "Mi cuenta",
+        correoAdmin: "mi-cuenta@empresa.com",
+        rolAdmin: "ADMIN_EMPRESA",
+        esEncargado: false,
+      },
+      {
+        idAdmin: TARGET_ADMIN_ID,
+        nombreAdmin: "Administrador par",
+        correoAdmin: "par@empresa.com",
+        rolAdmin: "ADMIN_EMPRESA",
+        esEncargado: false,
+      },
+      {
+        idAdmin: "55555555-5555-4555-8555-555555555555",
+        nombreAdmin: "Superadministrador",
+        correoAdmin: "super@empresa.com",
+        rolAdmin: "SUPERADMIN",
+        esEncargado: false,
+      },
+      {
+        idAdmin: "66666666-6666-4666-8666-666666666666",
+        nombreAdmin: "Operador",
+        correoAdmin: "operador@empresa.com",
+        rolAdmin: "OPERADOR",
+        esEncargado: false,
+      },
+      {
+        idAdmin: "77777777-7777-4777-8777-777777777777",
+        nombreAdmin: "Titular",
+        correoAdmin: "titular@empresa.com",
+        rolAdmin: "ADMIN_EMPRESA",
+        esEncargado: true,
+      },
+    ];
+
+    const { unmount } = render(
+      <AdminCrudSection
+        currentEmail="mi-cuenta@empresa.com"
+        currentRole="ADMIN_EMPRESA"
+        canManageInitial={true}
+        initialAdmins={roleHierarchyAdmins}
+      />,
+    );
+
+    expect(screen.queryByLabelText("Cambiar rol de Mi cuenta")).toBeNull();
+    expect(screen.queryByLabelText("Cambiar rol de Administrador par")).toBeNull();
+    expect(screen.queryByLabelText("Cambiar rol de Superadministrador")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Eliminar a Administrador par" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Eliminar a Titular" })).toBeNull();
+    expect(screen.getByLabelText("Cambiar rol de Operador")).toBeTruthy();
+    expect(
+      Array.from((screen.getByLabelText("Rol asignado") as HTMLSelectElement).options).map(
+        (option) => option.value,
+      ),
+    ).toEqual(["OPERADOR"]);
+
+    unmount();
+    render(
+      <AdminCrudSection
+        currentEmail="super@empresa.com"
+        currentRole="SUPERADMIN"
+        canManageInitial={true}
+        initialAdmins={roleHierarchyAdmins}
+      />,
+    );
+
+    expect(screen.getByLabelText("Cambiar rol de Administrador par")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Eliminar a Administrador par" })).toBeTruthy();
+    expect(screen.queryByLabelText("Cambiar rol de Superadministrador")).toBeNull();
+    expect(
+      Array.from((screen.getByLabelText("Rol asignado") as HTMLSelectElement).options).map(
+        (option) => option.value,
+      ),
+    ).toEqual(["OPERADOR", "ADMIN_EMPRESA"]);
   });
 
   it("permite mostrar/ocultar la contraseña inicial, generar una contraseña segura válida y copiarla al portapapeles con toast", async () => {
@@ -668,7 +846,7 @@ describe("Componente UI AdminCrudSection", () => {
       <>
         <AdminCrudSection
           currentEmail="titular@empresa.com"
-          currentRole="Administrador de empresa"
+          currentRole="ADMIN_EMPRESA"
           canManageInitial={true}
           initialAdmins={initialAdmins}
         />
@@ -746,7 +924,7 @@ describe("Componente UI AdminCrudSection", () => {
       <>
         <AdminCrudSection
           currentEmail="titular@empresa.com"
-          currentRole="Administrador de empresa"
+          currentRole="ADMIN_EMPRESA"
           canManageInitial={true}
           initialAdmins={[
             initialAdmins[0]!,
@@ -804,7 +982,7 @@ describe("Componente UI AdminCrudSection", () => {
       <>
         <AdminCrudSection
           currentEmail="titular@empresa.com"
-          currentRole="Administrador de empresa"
+            currentRole="SUPERADMIN"
           canManageInitial={true}
           initialAdmins={initialAdmins}
         />
@@ -849,7 +1027,7 @@ describe("Componente UI AdminCrudSection", () => {
     render(
       <AdminCrudSection
         currentEmail="titular@empresa.com"
-        currentRole="Administrador de empresa"
+        currentRole="ADMIN_EMPRESA"
         canManageInitial={true}
       />,
     );
@@ -905,7 +1083,7 @@ describe("Componente UI AdminCrudSection", () => {
     render(
       <AdminCrudSection
         currentEmail="titular@empresa.com"
-        currentRole="Administrador de empresa"
+        currentRole="ADMIN_EMPRESA"
         canManageInitial={true}
         initialAdmins={initialAdmins}
       />,

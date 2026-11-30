@@ -1,9 +1,12 @@
+import type { RolAdministrador } from "@/lib/admin-roles";
+
 export type PanelIdentity = {
   company: string;
   location: string;
   name: string;
   email: string;
   role: string;
+  roleCode: RolAdministrador;
 };
 export type PanelDoor = {
   id: string;
@@ -59,6 +62,7 @@ export type PanelResources = {
 export const previewIdentity: PanelIdentity = {
   company: "Organización de ejemplo", location: "Mérida, Yucatán, México",
   name: "Alex Demo", email: "admin@example.com", role: "Administrador de empresa",
+  roleCode: "ADMIN_EMPRESA",
 };
 
 export const demoAdmins: PanelAdmin[] = [

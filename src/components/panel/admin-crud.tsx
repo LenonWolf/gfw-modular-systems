@@ -6,6 +6,11 @@ import { PasswordStrength } from "@/components/onboarding/password-strength";
 import { showToast } from "@/components/ui/toast";
 import { validarCrearAdministrador, type RolAsignable } from "@/lib/validation/administradores";
 import { comparable, type Errors } from "@/lib/contracts/onboarding";
+import {
+  puedeGestionarRol,
+  rolesInferiores,
+  type RolAdministrador,
+} from "@/lib/admin-roles";
 import { demoAdmins, type PanelAdmin } from "./panel-data";
 
 const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
@@ -82,13 +87,14 @@ export function AdminCrudSection({
 }: {
   preview?: boolean;
   currentEmail: string;
-  currentRole: string;
+  currentRole: RolAdministrador;
   canManageInitial?: boolean;
   initialAdmins?: PanelAdmin[];
 }) {
   const defaultCanManage =
     canManageInitial ??
-    (currentRole === "Administrador de empresa" || currentRole === "Superadministrador");
+    (currentRole === "ADMIN_EMPRESA" || currentRole === "SUPERADMIN");
+  const assignableRoles = rolesInferiores(currentRole);
 
   const [admins, setAdmins] = useState<PanelAdmin[]>(
     initialAdmins ?? (preview ? demoAdmins : []),
@@ -570,7 +576,10 @@ export function AdminCrudSection({
                   item.correoAdmin.toLowerCase() === currentEmail.toLowerCase();
                 const isLocked = estaBloqueado(item);
                 const canModifyItem =
-                  canManage && !item.esEncargado && !isSelf && item.rolAdmin !== "SUPERADMIN";
+                  canManage &&
+                  puedeGestionarRol(currentRole, item.rolAdmin) &&
+                  !item.esEncargado &&
+                  !isSelf;
 
                 return (
                   <li
@@ -613,8 +622,11 @@ export function AdminCrudSection({
                           }
                           className="min-h-11 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep"
                         >
-                          <option value="OPERADOR">Operador</option>
-                          <option value="ADMIN_EMPRESA">Administrador de empresa</option>
+                          {assignableRoles.map((role) => (
+                            <option key={role} value={role}>
+                              {roleLabel(role)}
+                            </option>
+                          ))}
                         </select>
                         {isLocked && (
                           <button
@@ -708,6 +720,7 @@ export function AdminCrudSection({
                 <input
                   id="nuevo-admin-correo"
                   type="email"
+                  autoComplete="off"
                   value={correoAdmin}
                   onChange={(e) => setCorreoAdmin(e.target.value)}
                   aria-invalid={Boolean(formErrors.correoAdmin)}
@@ -732,8 +745,11 @@ export function AdminCrudSection({
                   onChange={(e) => setRolAdmin(e.target.value as RolAsignable)}
                   className={field}
                 >
-                  <option value="OPERADOR">Operador</option>
-                  <option value="ADMIN_EMPRESA">Administrador de empresa</option>
+                  {assignableRoles.map((role) => (
+                    <option key={role} value={role}>
+                      {roleLabel(role)}
+                    </option>
+                  ))}
                 </select>
                 {formErrors.rolAdmin && (
                   <p role="alert" className="mt-1.5 text-xs font-medium text-deep">
@@ -771,6 +787,7 @@ export function AdminCrudSection({
                   <input
                     id="nuevo-admin-contrasenia"
                     type={mostrarContrasenia ? "text" : "password"}
+                    autoComplete="new-password"
                     value={contrasenia}
                     onChange={(e) => setContrasenia(e.target.value)}
                     aria-invalid={Boolean(formErrors.contrasenia)}

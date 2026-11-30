@@ -6,6 +6,7 @@ import { registrarBitacora } from "@/lib/audit";
 import { AppError, Errores, manejarError } from "@/lib/errors";
 import { crearAdministradorSchema } from "@/lib/validation/administradores";
 import { ipDe } from "@/lib/server/rate-limit";
+import { puedeGestionarRol } from "@/lib/admin-roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -168,7 +169,18 @@ export const POST = conRespuestaSeguraAdmin(async (req: Request) => {
   await verificarLimiteAdmin(req, account.idAdmin, "crear_admin");
 
   const rawBody = await leerJsonAdmin(req);
+  if (
+    typeof rawBody === "object" &&
+    rawBody !== null &&
+    "rolAdmin" in rawBody &&
+    rawBody.rolAdmin === "SUPERADMIN"
+  ) {
+    throw Errores.prohibido();
+  }
   const datos = crearAdministradorSchema.parse(rawBody);
+  if (!puedeGestionarRol(account.rolAdmin, datos.rolAdmin)) {
+    throw Errores.prohibido();
+  }
   const contraseniaHash = await hashPassword(datos.contrasenia);
 
   const existente = await prisma.administrador.findUnique({
