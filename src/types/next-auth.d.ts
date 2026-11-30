@@ -12,6 +12,8 @@ declare module "next-auth" {
         invalido?: boolean;
         // true cuando no se pudo comprobar la marca por un fallo temporal
         authError?: boolean;
+        expiraEn?: number;
+        revalidableHasta?: number;
         user: {
             idAdmin: string;
             rol: string;
@@ -30,5 +32,7 @@ declare module "next-auth/jwt" {
         credV?: number;
         invalido?: boolean;
         authError?: boolean;
+        expiraEn?: number;
+        revalidableHasta?: number;
     }
 }

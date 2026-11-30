@@ -20,6 +20,12 @@ const ACCIONES: Record<string, { action: PanelEvent["action"]; entity: string }>
   CIERRE_SESION: { action: "Acceso", entity: "Cierre de sesión" },
   LOGIN_FALLIDO: { action: "Acceso", entity: "Intento de inicio de sesión fallido" },
   LOGIN_BLOQUEO: { action: "Seguridad", entity: "Cuenta bloqueada temporalmente" },
+  REVALIDACION_OK: { action: "Acceso", entity: "Revalidación de sesión" },
+  REVALIDACION_FALLIDA: { action: "Acceso", entity: "Intento de revalidación fallido" },
+  REVALIDACION_BLOQUEO: { action: "Seguridad", entity: "Cuenta bloqueada al revalidar sesión" },
+  INVITACION_ENVIADA: { action: "Creación", entity: "Invitación de administrador enviada" },
+  INVITACION_REENVIADA: { action: "Actualización", entity: "Invitación de administrador reenviada" },
+  CUENTA_ACTIVADA: { action: "Acceso", entity: "Cuenta activada" },
   SOLICITUD_RECUPERACION: { action: "Seguridad", entity: "Solicitud de recuperación de contraseña" },
   CONTRASENIA_RESTABLECIDA: { action: "Seguridad", entity: "Contraseña restablecida" },
   RECUPERACION_CODIGO_INCORRECTO: { action: "Seguridad", entity: "Código de recuperación incorrecto" },
@@ -57,7 +63,7 @@ function describir(base: string, d: Detalle) {
 }
 
 // solo lectura y siempre filtrado por la empresa de la sesion
-export async function eventosDelPanel(idEmp: string, limite = 200): Promise<PanelEvent[]> {
+export async function eventosDelPanel(idEmp: string, limite = 50): Promise<PanelEvent[]> {
   const filas = await prisma.bitacora.findMany({
     where: { idEmp },
     orderBy: [{ fechaBit: "desc" }, { idBit: "asc" }],

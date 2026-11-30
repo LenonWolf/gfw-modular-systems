@@ -157,6 +157,8 @@ describe("Sistema de notificaciones Toast", () => {
     await waitFor(() => {
       expect(mocks.replace).toHaveBeenCalledWith("/panel");
     });
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
 
     // Simulamos el cambio de ruta a /panel tras router.replace("/panel")
     mocks.pathname = "/panel";

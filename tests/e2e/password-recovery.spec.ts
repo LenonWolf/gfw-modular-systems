@@ -100,16 +100,18 @@ test("verificar el codigo con teclado: error, reenvio bloqueado y avance", async
   await expect(page).toHaveURL(/\/recuperar-contrasena\/nueva$/);
 });
 
-test("el panel de soporte muestra el correo de prueba y se cierra con Escape", async ({ page, context }) => {
+test("el panel de soporte muestra el correo oficial y se cierra con Escape", async ({ page, context }) => {
   await poner(context, "gfw_rec", cookieFlujo());
   await page.goto("/recuperar-contrasena/verificar");
   const boton = page.getByRole("button", { name: "Contactar soporte" });
   await expect(boton).toHaveAttribute("aria-expanded", "false");
   await boton.click();
   await expect(boton).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("l22121300@morelia.tecnm.mx")).toBeVisible();
-  await expect(page.getByText(/aún no está habilitado/)).toBeVisible();
-  await expect(page.locator('a[href^="mailto:l22121300"]')).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "soporte.gfw@gmail.com" })).toHaveAttribute(
+    "href",
+    "mailto:soporte.gfw@gmail.com",
+  );
+  await expect(page.getByText(/Para consultas sobre tu cuenta/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(boton).toHaveAttribute("aria-expanded", "false");
   await expect(boton).toBeFocused();

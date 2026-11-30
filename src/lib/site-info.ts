@@ -1,9 +1,8 @@
 // datos institucionales en un solo lugar para no repetirlos en pantallas y correos
 
-// correo de prueba: aun no atiende solicitudes, por eso la UI lo muestra como texto y no como enlace
-export const SOPORTE_CORREO = "l22121300@morelia.tecnm.mx";
+export const SOPORTE_CORREO = "soporte.gfw@gmail.com";
 export const SOPORTE_NOTA =
-  "Correo de soporte de prueba: aún no está habilitado para atención.";
+  "Para consultas sobre tu cuenta, escríbenos a este correo.";
 
 export const RESPONSABLE_NOMBRE =
   "Proyecto académico de la materia Seguridad del Software, Instituto Tecnológico de Morelia";

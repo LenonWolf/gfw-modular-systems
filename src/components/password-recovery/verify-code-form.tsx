@@ -234,8 +234,12 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                   className="mt-1 rounded border border-forest bg-sage p-3 text-xs leading-relaxed"
                 >
                   <p className="font-semibold">Soporte</p>
-                  {/* texto y no mailto: este correo de prueba todavía no atiende solicitudes */}
-                  <p className="break-all font-mono text-[12px]">{SOPORTE_CORREO}</p>
+                  <a
+                    href={`mailto:${SOPORTE_CORREO}`}
+                    className="break-all font-mono text-[12px] underline underline-offset-2"
+                  >
+                    {SOPORTE_CORREO}
+                  </a>
                   <p className="mt-1">{SOPORTE_NOTA}</p>
                 </div>
               )}

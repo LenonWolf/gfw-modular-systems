@@ -9,7 +9,22 @@ const nextConfig: NextConfig = {
     // el flujo de recuperacion no se guarda en cache ni envia la URL como referer
     return [
       {
+        source: "/panel/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+      {
+        source: "/mapa/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+      {
         source: "/recuperar-contrasena/:path*",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
+        source: "/activar-cuenta/:path*",
         headers: [
           { key: "Cache-Control", value: "no-store" },
           { key: "Referrer-Policy", value: "no-referrer" },

@@ -37,7 +37,7 @@ it("carga los mapas y la bitácora real de la empresa sin módulos de ejemplo", 
   expect(JSON.stringify(page.props.resources)).not.toMatch(/demo-|de ejemplo/i);
 
   expect(mocks.maps).toHaveBeenCalledWith("private-company");
-  expect(mocks.events).toHaveBeenCalledWith("private-company");
+  expect(mocks.events).toHaveBeenCalledWith("private-company", 50);
 });
 
 it("preserves anonymous redirects, inactive denial and unexpected failures", async () => {
