@@ -67,6 +67,9 @@ it("abre un diálogo bloqueante al expirar y mantiene montados los hijos", async
   expect(screen.getByText("Mapa sin guardar")).toBeTruthy();
   expect(container.firstElementChild?.hasAttribute("inert")).toBe(true);
   expect(document.activeElement).toBe(screen.getByLabelText("Contraseña"));
+  expect(
+    (screen.getByLabelText("Cuenta actual") as HTMLInputElement).autocomplete,
+  ).toBe("username");
 
   const cancel = new Event("cancel", { cancelable: true });
   fireEvent(dialog, cancel);

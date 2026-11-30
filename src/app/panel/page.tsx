@@ -22,12 +22,12 @@ export default async function PanelPage({ searchParams }: { searchParams?: Promi
   const state = states.find((s) => s.id === empresa.estadoEmp);
   const municipality = state?.municipalities.find((m) => m.id === empresa.municipioEmp);
   
-  const [{ maps, areas }, events] = await Promise.all([
+  const [{ maps, areas }, events, query] = await Promise.all([
     mapasDelPanel(empresa.idEmp),
-    eventosDelPanel(empresa.idEmp),
+    eventosDelPanel(empresa.idEmp, 50),
+    searchParams ?? Promise.resolve(undefined),
   ]);
 
-  const query = await searchParams;
   return <CompanyPanel identity={{
     company: empresa.razonSocial,
     location: `${municipality?.name ?? "Municipio no disponible"}, ${state?.name ?? "México"}`,

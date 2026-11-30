@@ -405,7 +405,7 @@ function DoorGlyph({
   );
 }
 
-export default function Mapa() {
+export default function Mapa({ owner }: { owner: string }) {
 const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const stageRef = useRef<Konva.Stage>(null);
@@ -2312,7 +2312,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       </nav>
       <h1 className="mb-4 mt-16 text-3xl font-medium tracking-tight sm:mt-4 sm:text-4xl">Editor de mapas</h1>
       
-      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} registerSave={registerSave} />
+      <MapControls owner={owner} shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} registerSave={registerSave} />
 
       <div inert={cloudBusy} aria-busy={cloudBusy} className="flex w-full max-w-full flex-wrap items-start justify-center gap-4 px-4">
 
@@ -2895,9 +2895,6 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                 stroke={MAP_PALETTE.forest}
                 strokeWidth={4}
               />
-            </Layer>
-
-            <Layer listening={false}>
               <Group
                 x={Math.max(
                   4,
