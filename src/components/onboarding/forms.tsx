@@ -22,7 +22,7 @@ import { Icon } from "./visuals";
 import { PasswordStrength } from "./password-strength";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { signIn, getSession } from "next-auth/react";
+import { signIn } from "next-auth/react";
 import { registerAccount, RegistrationFailure } from "@/lib/client/registration";
 import { queueFlashToast, showToast } from "@/components/ui/toast";
 
@@ -260,13 +260,11 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
       const result = await signIn("credentials", { ...values, redirect: false });
       if (!mounted.current) return;
       if (!result?.ok || result.error) { setRequestError("No pudimos iniciar sesión. Revisa tus datos e inténtalo de nuevo."); return; }
-      if (!(await getSession())?.user) { setRequestError("No pudimos confirmar la sesión. Inténtalo de nuevo."); return; }
-      if (!mounted.current) return;
       queueFlashToast({
         title: "Inicio de sesión exitoso",
         description: "Sesión autenticada correctamente.",
       });
-      router.replace("/panel"); router.refresh();
+      router.replace("/panel");
     } catch { if (mounted.current) setRequestError("El servicio no está disponible. Inténtalo más tarde."); }
     finally {
       pendingLogin.current = false;

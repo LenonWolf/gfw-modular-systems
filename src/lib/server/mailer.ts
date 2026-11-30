@@ -3,6 +3,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 
 export interface Correo {
   para: string;
+  desde?: string;
   asunto: string;
   texto: string;
   html?: string;
@@ -43,13 +44,17 @@ export function validarConfiguracionCorreo(): void {
 
 export async function enviarCorreo(correo: Correo): Promise<void> {
   if (usaConsola()) {
-    console.info("[CORREO:consola]", { asunto: correo.asunto, texto: correo.texto });
+    console.info("[CORREO:consola]", {
+      desde: correo.desde,
+      asunto: correo.asunto,
+      texto: correo.texto,
+    });
     return;
   }
   transporte ??= crearTransporte();
   try {
     await transporte.sendMail({
-      from: process.env.MAIL_FROM,
+      from: correo.desde ?? process.env.MAIL_FROM,
       to: correo.para,
       subject: correo.asunto,
       text: correo.texto,

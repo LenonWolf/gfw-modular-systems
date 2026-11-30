@@ -19,7 +19,7 @@ it("handles entirely empty resources without inventing indicators or events", ()
   expect(screen.getByText("No hay actividad para esta consulta.")).toBeTruthy();
 });
 
-const realIdentity = { company: "Empresa real", location: "Mérida, Yucatán", name: "Cuenta real", email: "real@example.com", role: "Administrador de empresa" };
+const realIdentity = { company: "Empresa real", location: "Mérida, Yucatán", name: "Cuenta real", email: "real@example.com", role: "Administrador de empresa", roleCode: "ADMIN_EMPRESA" as const };
 function realPanel(resources: PanelResources) {
   return render(<CompanyPanel identity={realIdentity} resources={resources} sessionAction={<button type="button">Cerrar sesión</button>} companyLogo={<span>ER</span>} />);
 }

@@ -160,6 +160,9 @@ export const loginSchema = z.strictObject({
     ),
   codigoMFA: z.string().regex(/^\d{6}$/, "Revisa el código MFA.").optional(),
 });
+export const revalidarSesionSchema = z.strictObject({
+  contraseniaAdmin: loginSchema.shape.contraseniaAdmin,
+});
 export type Company = z.input<typeof companySchema>;
 export type Admin = z.input<typeof adminSchema>;
 export type Registration = Company & Admin;

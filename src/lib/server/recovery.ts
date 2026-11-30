@@ -7,6 +7,11 @@ import { VIGENCIA_CODIGO_MINUTOS } from "@/lib/contracts/password-recovery";
 import { SOPORTE_CORREO } from "@/lib/site-info";
 import { enviarCorreo } from "./mailer";
 import {
+  escapeHtml,
+  renderCajaCodigo,
+  renderCorreoHtml,
+} from "./email-templates";
+import {
   generarCodigo,
   generarIdFlujo,
   generarToken,
@@ -81,11 +86,15 @@ async function emitirCodigo(admin: AdminRecuperable, idFlujo: string): Promise<b
         `Vence en ${VIGENCIA_CODIGO_MINUTOS} minutos y solo sirve una vez.\n` +
         "Si no lo solicitaste, ignora este correo: tu contraseña no cambiará.\n" +
         "GFW Modular Systems nunca te pedirá tu contraseña ni este código por otro medio.",
-      html:
-        `<p>Tu código de verificación es:</p><p style="font-size:28px;letter-spacing:6px"><strong>${codigo}</strong></p>` +
-        `<p>Vence en ${VIGENCIA_CODIGO_MINUTOS} minutos y solo sirve una vez.</p>` +
-        "<p>Si no lo solicitaste, ignora este correo: tu contraseña no cambiará.</p>" +
-        "<p>GFW Modular Systems nunca te pedirá tu contraseña ni este código por otro medio.</p>",
+      html: renderCorreoHtml({
+        titulo: "Tu código de verificación",
+        contenidoHtml:
+          `<p style="margin:0 0 8px;">Tu código de verificación es:</p>` +
+          renderCajaCodigo(codigo) +
+          `<p>Vence en ${VIGENCIA_CODIGO_MINUTOS} minutos y solo sirve una vez.</p>`,
+        notaPie:
+          "Si no lo solicitaste, ignora este correo: tu contraseña no cambiará. GFW Modular Systems nunca te pedirá tu contraseña ni este código por otro medio.",
+      }),
     });
   } catch {
     // la respuesta al usuario sigue siendo la misma; el fallo ya quedo registrado sin datos
@@ -273,10 +282,14 @@ export async function restablecerContrasenia(token: string, contrasenia: string)
       asunto: "Tu contraseña de GFW Modular Systems fue cambiada",
       texto:
         "La contraseña de tu cuenta se acaba de cambiar y se cerraron tus sesiones abiertas.\n\n" +
-        `Si no fuiste tú, contacta a soporte: ${SOPORTE_CORREO} (correo de prueba, aún no habilitado para atención).`,
-      html:
-        "<p>La contraseña de tu cuenta se acaba de cambiar y se cerraron tus sesiones abiertas.</p>" +
-        `<p>Si no fuiste tú, contacta a soporte: ${SOPORTE_CORREO} (correo de prueba, aún no habilitado para atención).</p>`,
+        `Si no fuiste tú, contacta a soporte: ${SOPORTE_CORREO}.`,
+      html: renderCorreoHtml({
+        titulo: "Tu contraseña fue cambiada",
+        contenidoHtml:
+          "<p>La contraseña de tu cuenta se acaba de cambiar y se cerraron tus sesiones abiertas.</p>" +
+          `<p>Si no fuiste tú, contacta a soporte: <a href="mailto:${escapeHtml(SOPORTE_CORREO)}" style="color:#315c48;">${escapeHtml(SOPORTE_CORREO)}</a>.</p>`,
+        notaPie: "Protege tu cuenta y no compartas tu contraseña.",
+      }),
     });
   } catch {
     // ya se registro el fallo sin datos sensibles
