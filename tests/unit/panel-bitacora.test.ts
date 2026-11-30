@@ -49,6 +49,29 @@ it("traduce los eventos de revalidación de sesión", async () => {
   ]);
 });
 
+it("traduce las acciones de invitaciones y activación", async () => {
+  const acciones = [
+    "INVITACION_ENVIADA",
+    "INVITACION_REENVIADA",
+    "CUENTA_ACTIVADA",
+  ];
+  mocks.findMany.mockResolvedValue(acciones.map((accionBit, index) => ({
+    idBit: `inv${index}`,
+    accionBit,
+    fechaBit: new Date("2026-11-16T08:00:00Z"),
+    historialBit: null,
+    administrador: { nombreAdmin: "Regina" },
+  })));
+
+  const eventos = await eventosDelPanel("empresa-sesion");
+
+  expect(eventos.map(({ action, entity }) => ({ action, entity }))).toEqual([
+    { action: "Creación", entity: "Invitación de administrador enviada" },
+    { action: "Actualización", entity: "Invitación de administrador reenviada" },
+    { action: "Acceso", entity: "Cuenta activada" },
+  ]);
+});
+
 it("no truena con acciones desconocidas o detalle inválido y no expone el detalle completo", async () => {
   mocks.findMany.mockResolvedValue([
     { idBit: "b3", accionBit: "ALGO_NUEVO", fechaBit: new Date("2026-11-16T08:00:00Z"), historialBit: "{no es json", administrador: { nombreAdmin: "Regina" } },

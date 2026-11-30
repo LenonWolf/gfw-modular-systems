@@ -50,6 +50,7 @@ export type PanelAdmin = {
   correoAdmin: string;
   rolAdmin: "SUPERADMIN" | "ADMIN_EMPRESA" | "OPERADOR";
   esEncargado: boolean;
+  cuentaActivada?: boolean;
   intentosFallidos?: number;
   bloqueadoHasta?: string | Date | null;
 };

@@ -2,10 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/onboarding/visuals";
-import { PasswordStrength } from "@/components/onboarding/password-strength";
 import { showToast } from "@/components/ui/toast";
 import { validarCrearAdministrador, type RolAsignable } from "@/lib/validation/administradores";
-import { comparable, type Errors } from "@/lib/contracts/onboarding";
+import type { Errors } from "@/lib/contracts/onboarding";
 import {
   puedeGestionarRol,
   rolesInferiores,
@@ -29,53 +28,6 @@ export function estaBloqueado(admin: Pick<PanelAdmin, "bloqueadoHasta">, now = D
   if (!admin.bloqueadoHasta) return false;
   const ts = new Date(admin.bloqueadoHasta).getTime();
   return !Number.isNaN(ts) && ts > now;
-}
-
-const UPPERCASE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-const LOWERCASE_CHARS = "abcdefghijkmnopqrstuvwxyz";
-const NUMBER_CHARS = "23456789";
-const SYMBOL_CHARS = "!@#$%&*+-=?";
-const ALL_PASSWORD_CHARS =
-  UPPERCASE_CHARS + LOWERCASE_CHARS + NUMBER_CHARS + SYMBOL_CHARS;
-
-function randomIndex(max: number): number {
-  const array = new Uint32Array(1);
-  crypto.getRandomValues(array);
-  return array[0]! % max;
-}
-
-export function generarContraseniaSegura(
-  avoidValues: string[] = [],
-  length = 16,
-): string {
-  const targetLength = Math.max(15, Math.min(length, 32));
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const chars: string[] = [
-      UPPERCASE_CHARS[randomIndex(UPPERCASE_CHARS.length)]!,
-      LOWERCASE_CHARS[randomIndex(LOWERCASE_CHARS.length)]!,
-      NUMBER_CHARS[randomIndex(NUMBER_CHARS.length)]!,
-      SYMBOL_CHARS[randomIndex(SYMBOL_CHARS.length)]!,
-    ];
-
-    while (chars.length < targetLength) {
-      chars.push(ALL_PASSWORD_CHARS[randomIndex(ALL_PASSWORD_CHARS.length)]!);
-    }
-
-    // Fisher-Yates shuffle con CSPRNG
-    for (let i = chars.length - 1; i > 0; i--) {
-      const j = randomIndex(i + 1);
-      const temp = chars[i]!;
-      chars[i] = chars[j]!;
-      chars[j] = temp;
-    }
-
-    const candidate = chars.join("");
-    const collides = avoidValues.some(
-      (v) => v.trim() && comparable(v) === comparable(candidate),
-    );
-    if (!collides) return candidate;
-  }
-  return "GfwModular!2026#9";
 }
 
 export function AdminCrudSection({
@@ -112,12 +64,11 @@ export function AdminCrudSection({
   const [nombreAdmin, setNombreAdmin] = useState("");
   const [correoAdmin, setCorreoAdmin] = useState("");
   const [rolAdmin, setRolAdmin] = useState<RolAsignable>("OPERADOR");
-  const [contrasenia, setContrasenia] = useState("");
-  const [mostrarContrasenia, setMostrarContrasenia] = useState(false);
   const [formErrors, setFormErrors] = useState<Errors>({});
   const [submitError, setSubmitError] = useState("");
   const [submitSuccess, setSubmitSuccess] = useState("");
   const [creating, setCreating] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
 
   const [targetToDelete, setTargetToDelete] = useState<PanelAdmin | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -205,34 +156,6 @@ export function AdminCrudSection({
     }
   }
 
-  function handleGeneratePassword() {
-    const nueva = generarContraseniaSegura([nombreAdmin, correoAdmin]);
-    setContrasenia(nueva);
-    setMostrarContrasenia(true);
-    setFormErrors((prev) => {
-      if (!prev.contrasenia) return prev;
-      const copy = { ...prev };
-      delete copy.contrasenia;
-      return copy;
-    });
-  }
-
-  async function handleCopyPassword() {
-    if (!contrasenia) return;
-    try {
-      await navigator.clipboard.writeText(contrasenia);
-      showToast({
-        title: "Contraseña copiada",
-        description: "La contraseña inicial se copió al portapapeles.",
-      });
-    } catch {
-      showToast({
-        title: "No se pudo copiar",
-        description: "Copia la contraseña manualmente desde el campo.",
-      });
-    }
-  }
-
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (creating || !canManage) return;
@@ -242,7 +165,6 @@ export function AdminCrudSection({
     const validation = validarCrearAdministrador({
       nombreAdmin,
       correoAdmin,
-      contrasenia,
       rolAdmin,
     });
 
@@ -267,16 +189,16 @@ export function AdminCrudSection({
         correoAdmin: validation.data.correoAdmin,
         rolAdmin: validation.data.rolAdmin,
         esEncargado: false,
+        cuentaActivada: false,
       };
       setAdmins((prev) => [...prev, nuevo]);
       setNombreAdmin("");
       setCorreoAdmin("");
-      setContrasenia("");
       setRolAdmin("OPERADOR");
-      setSubmitSuccess(`Cuenta creada para ${nuevo.nombreAdmin}.`);
+      setSubmitSuccess(`Invitación enviada a ${nuevo.nombreAdmin}.`);
       showToast({
-        title: "Cuenta creada exitosamente",
-        description: `Cuenta creada para ${nuevo.nombreAdmin}.`,
+        title: "Invitación enviada",
+        description: `Invitación enviada a ${nuevo.nombreAdmin}.`,
       });
       return;
     }
@@ -298,17 +220,58 @@ export function AdminCrudSection({
       }
       setNombreAdmin("");
       setCorreoAdmin("");
-      setContrasenia("");
       setRolAdmin("OPERADOR");
-      setSubmitSuccess(`Cuenta creada para ${validation.data.nombreAdmin}.`);
+      setSubmitSuccess(`Invitación enviada a ${validation.data.nombreAdmin}.`);
       showToast({
-        title: "Cuenta creada exitosamente",
-        description: `Cuenta creada para ${validation.data.nombreAdmin}.`,
+        title: "Invitación enviada",
+        description: `Invitación enviada a ${validation.data.nombreAdmin}.`,
       });
     } catch {
       setSubmitError("No pudimos confirmar el registro. Inténtalo de nuevo.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleResendInvitation(admin: PanelAdmin) {
+    if (resendingId || !canManage) return;
+    if (preview) {
+      showToast({
+        title: "Invitación de ejemplo reenviada",
+        description: `Se reenviaría una invitación a ${admin.nombreAdmin}.`,
+      });
+      return;
+    }
+
+    setResendingId(admin.idAdmin);
+    try {
+      const res = await fetch(
+        `/api/administradores/${encodeURIComponent(admin.idAdmin)}/reenviar-invitacion`,
+        { method: "POST", headers: { Accept: "application/json" } },
+      );
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast({
+          title: res.status === 429 ? "Espera antes de reenviar" : "No se pudo reenviar la invitación",
+          description:
+            payload.error ??
+            (res.status === 429
+              ? "Espera un minuto antes de volver a intentarlo."
+              : "Inténtalo de nuevo más tarde."),
+        });
+        return;
+      }
+      showToast({
+        title: "Invitación reenviada",
+        description: `Se envió una nueva invitación a ${admin.nombreAdmin}.`,
+      });
+    } catch {
+      showToast({
+        title: "No se pudo reenviar la invitación",
+        description: "No se pudo conectar con el servidor. Inténtalo de nuevo.",
+      });
+    } finally {
+      setResendingId(null);
     }
   }
 
@@ -586,24 +549,29 @@ export function AdminCrudSection({
                     key={item.idAdmin}
                     className="flex flex-wrap items-center justify-between gap-4 py-4"
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-[220px] flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="break-words text-sm font-semibold">{item.nombreAdmin}</p>
-                        <span className="rounded-full border border-forest px-2.5 py-0.5 text-xs">
+                        <span className="whitespace-nowrap rounded-full border border-forest px-2.5 py-0.5 text-xs">
                           {roleLabel(item.rolAdmin)}
                         </span>
                         {item.esEncargado && (
-                          <span className="rounded-full bg-deep px-2.5 py-0.5 text-xs text-mint">
+                          <span className="whitespace-nowrap rounded-full bg-deep px-2.5 py-0.5 text-xs text-mint">
                             Titular
                           </span>
                         )}
+                        {item.cuentaActivada === false && (
+                          <span className="whitespace-nowrap rounded-full border border-forest bg-mint px-2.5 py-0.5 text-xs font-medium">
+                            Invitación pendiente
+                          </span>
+                        )}
                         {isSelf && (
-                          <span className="rounded-full border border-forest bg-mint px-2.5 py-0.5 text-xs font-medium">
+                          <span className="whitespace-nowrap rounded-full border border-forest bg-mint px-2.5 py-0.5 text-xs font-medium">
                             Tu cuenta
                           </span>
                         )}
                         {isLocked && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-deep bg-deep px-2.5 py-0.5 text-xs font-medium text-mint">
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-deep bg-deep px-2.5 py-0.5 text-xs font-medium text-mint">
                             Bloqueado temporalmente
                           </span>
                         )}
@@ -613,21 +581,23 @@ export function AdminCrudSection({
 
                     {canModifyItem && (
                       <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          aria-label={`Cambiar rol de ${item.nombreAdmin}`}
-                          disabled={changingRoleId === item.idAdmin}
-                          value={item.rolAdmin}
-                          onChange={(e) =>
-                            void handleChangeRole(item, e.target.value as RolAsignable)
-                          }
-                          className="min-h-11 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep"
-                        >
-                          {assignableRoles.map((role) => (
-                            <option key={role} value={role}>
-                              {roleLabel(role)}
-                            </option>
-                          ))}
-                        </select>
+                        {assignableRoles.length > 1 && (
+                          <select
+                            aria-label={`Cambiar rol de ${item.nombreAdmin}`}
+                            disabled={changingRoleId === item.idAdmin}
+                            value={item.rolAdmin}
+                            onChange={(e) =>
+                              void handleChangeRole(item, e.target.value as RolAsignable)
+                            }
+                            className="min-h-11 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep"
+                          >
+                            {assignableRoles.map((role) => (
+                              <option key={role} value={role}>
+                                {roleLabel(role)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         {isLocked && (
                           <button
                             type="button"
@@ -637,6 +607,17 @@ export function AdminCrudSection({
                             aria-label={`Desbloquear a ${item.nombreAdmin}`}
                           >
                             {unlockingId === item.idAdmin ? "Desbloqueando…" : "Desbloquear"}
+                          </button>
+                        )}
+                        {item.cuentaActivada === false && (
+                          <button
+                            type="button"
+                            disabled={resendingId === item.idAdmin}
+                            onClick={() => void handleResendInvitation(item)}
+                            className={control}
+                            aria-label={`Reenviar invitación a ${item.nombreAdmin}`}
+                          >
+                            {resendingId === item.idAdmin ? "Reenviando…" : "Reenviar invitación"}
                           </button>
                         )}
                         <button
@@ -758,68 +739,8 @@ export function AdminCrudSection({
                 )}
               </div>
 
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="nuevo-admin-contrasenia" className="block text-sm font-medium">
-                    Contraseña inicial
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleGeneratePassword}
-                      className="inline-flex min-h-9 items-center rounded-lg border border-forest bg-transparent px-3 py-1 text-xs font-medium text-deep transition-colors hover:bg-mint motion-reduce:transition-none"
-                    >
-                      Generar contraseña segura
-                    </button>
-                    {contrasenia && (
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPassword()}
-                        aria-label="Copiar contraseña inicial"
-                        className="inline-flex min-h-9 items-center rounded-lg border border-forest bg-transparent px-3 py-1 text-xs font-medium text-deep transition-colors hover:bg-mint motion-reduce:transition-none"
-                      >
-                        Copiar
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="relative">
-                  <input
-                    id="nuevo-admin-contrasenia"
-                    type={mostrarContrasenia ? "text" : "password"}
-                    autoComplete="new-password"
-                    value={contrasenia}
-                    onChange={(e) => setContrasenia(e.target.value)}
-                    aria-invalid={Boolean(formErrors.contrasenia)}
-                    aria-describedby={formErrors.contrasenia ? "error-nuevo-admin-contrasenia" : "password-strength"}
-                    placeholder="Mínimo 15 caracteres"
-                    className={`${field} pr-20`}
-                  />
-                  <button
-                    type="button"
-                    aria-label={
-                      mostrarContrasenia
-                        ? "Ocultar contraseña inicial"
-                        : "Mostrar contraseña inicial"
-                    }
-                    aria-pressed={mostrarContrasenia}
-                    onClick={() => setMostrarContrasenia((prev) => !prev)}
-                    className="absolute right-1 top-2 min-h-11 min-w-16 rounded-lg bg-transparent px-2 text-xs font-medium text-deep underline underline-offset-4"
-                  >
-                    {mostrarContrasenia ? "Ocultar" : "Mostrar"}
-                  </button>
-                </div>
-                {formErrors.contrasenia && (
-                  <p id="error-nuevo-admin-contrasenia" role="alert" className="mt-1.5 text-xs font-medium text-deep">
-                    {formErrors.contrasenia}
-                  </p>
-                )}
-              </div>
-
-              <PasswordStrength value={contrasenia} />
-
               <button type="submit" disabled={creating} className={primaryButton}>
-                {creating ? "Registrando cuenta…" : "Registrar integrante"}
+                {creating ? "Enviando invitación…" : "Registrar integrante"}
               </button>
             </form>
           )}

@@ -7,6 +7,8 @@ import { AppError, Errores, manejarError } from "@/lib/errors";
 import { crearAdministradorSchema } from "@/lib/validation/administradores";
 import { ipDe } from "@/lib/server/rate-limit";
 import { puedeGestionarRol } from "@/lib/admin-roles";
+import { generarToken } from "@/lib/server/recovery-crypto";
+import { emitirInvitacion } from "@/lib/server/invitacion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -144,6 +146,7 @@ export const GET = conRespuestaSeguraAdmin(async () => {
       correoAdmin: true,
       rolAdmin: true,
       esEncargado: true,
+      cuentaActivada: true,
       intentosFallidos: true,
       bloqueadoHasta: true,
     },
@@ -181,7 +184,6 @@ export const POST = conRespuestaSeguraAdmin(async (req: Request) => {
   if (!puedeGestionarRol(account.rolAdmin, datos.rolAdmin)) {
     throw Errores.prohibido();
   }
-  const contraseniaHash = await hashPassword(datos.contrasenia);
 
   const existente = await prisma.administrador.findUnique({
     where: { correoAdmin: datos.correoAdmin },
@@ -192,6 +194,7 @@ export const POST = conRespuestaSeguraAdmin(async (req: Request) => {
     throw Errores.conflicto();
   }
 
+  const contraseniaHash = await hashPassword(generarToken());
   const creado = await prisma.$transaction(async (tx) => {
     const nuevo = await tx.administrador.create({
       data: {
@@ -201,6 +204,7 @@ export const POST = conRespuestaSeguraAdmin(async (req: Request) => {
         contraseniaAdmin: contraseniaHash,
         rolAdmin: datos.rolAdmin,
         esEncargado: false,
+        cuentaActivada: false,
       },
       select: {
         idAdmin: true,
@@ -208,6 +212,7 @@ export const POST = conRespuestaSeguraAdmin(async (req: Request) => {
         correoAdmin: true,
         rolAdmin: true,
         esEncargado: true,
+        cuentaActivada: true,
         intentosFallidos: true,
         bloqueadoHasta: true,
       },
@@ -228,6 +233,16 @@ export const POST = conRespuestaSeguraAdmin(async (req: Request) => {
     );
 
     return nuevo;
+  });
+
+  await emitirInvitacion({
+    idAdmin: creado.idAdmin,
+    idEmp: account.empresa.idEmp,
+    nombreAdmin: creado.nombreAdmin,
+    correoAdmin: creado.correoAdmin,
+    razonSocial: account.empresa.razonSocial,
+    idActor: account.idAdmin,
+    accionBitacora: "INVITACION_ENVIADA",
   });
 
   return NextResponse.json(

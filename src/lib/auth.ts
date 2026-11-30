@@ -41,6 +41,7 @@ type AdminAutenticacion = {
   correoAdmin: string;
   rolAdmin: string;
   contraseniaAdmin: string;
+  cuentaActivada: boolean;
   secretoMFA: string | null;
   intentosFallidos: number;
   bloqueadoHasta: Date | null;
@@ -106,6 +107,8 @@ async function autenticarAdministrador(
     });
     return null;
   }
+
+  if (!admin.cuentaActivada) return null;
 
   // Empresa suspendida (RF10): se niega el acceso
   if (admin.empresa.estatusEmp !== "ACTIVO") return null;

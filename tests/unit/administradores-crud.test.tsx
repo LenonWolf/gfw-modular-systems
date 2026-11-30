@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   delete: vi.fn(),
   transaction: vi.fn(),
   hashPassword: vi.fn(),
+  emitirInvitacion: vi.fn(),
   registrarBitacora: vi.fn(),
 }));
 
@@ -38,6 +39,10 @@ vi.mock("@/lib/password", () => ({
   hashPassword: mocks.hashPassword,
 }));
 
+vi.mock("@/lib/server/invitacion", () => ({
+  emitirInvitacion: mocks.emitirInvitacion,
+}));
+
 vi.mock("@/lib/audit", () => ({
   registrarBitacora: mocks.registrarBitacora,
 }));
@@ -49,9 +54,12 @@ import {
   limpiarMemoriaRateLimitAdmin,
 } from "@/app/api/administradores/route";
 import { DELETE, PATCH } from "@/app/api/administradores/[id]/route";
-import { crearAdministradorSchema, idAdminSchema } from "@/lib/validation/administradores";
-import { passwordSchema } from "@/lib/contracts/onboarding";
-import { AdminCrudSection, generarContraseniaSegura } from "@/components/panel/admin-crud";
+import {
+  crearAdministradorSchema,
+  idAdminSchema,
+  validarCrearAdministrador,
+} from "@/lib/validation/administradores";
+import { AdminCrudSection } from "@/components/panel/admin-crud";
 import { ToastViewport, dismissToast } from "@/components/ui/toast";
 import type { PanelAdmin } from "@/components/panel/panel-data";
 
@@ -133,6 +141,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = vi.fn();
   mocks.account.mockResolvedValue(ADMIN_SESSION);
   mocks.hashPassword.mockResolvedValue("$2b$12$fakehashedpassword");
+  mocks.emitirInvitacion.mockResolvedValue(undefined);
   mocks.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) =>
     cb({
       administrador: {
@@ -155,7 +164,6 @@ describe("Validación de esquema de Administradores", () => {
     const parsed = crearAdministradorSchema.safeParse({
       nombreAdmin: "  Carlos Méndez  ",
       correoAdmin: "Carlos.Mendez@Empresa.COM",
-      contrasenia: "UnaClaveSegura2026!",
       rolAdmin: "OPERADOR",
     });
     expect(parsed.success).toBe(true);
@@ -170,7 +178,6 @@ describe("Validación de esquema de Administradores", () => {
     const superAdminAttempt = crearAdministradorSchema.safeParse({
       nombreAdmin: "Intruso",
       correoAdmin: "intruso@empresa.com",
-      contrasenia: "UnaClaveSegura2026!",
       rolAdmin: "SUPERADMIN",
     });
     expect(superAdminAttempt.success).toBe(false);
@@ -178,12 +185,26 @@ describe("Validación de esquema de Administradores", () => {
     const extraFieldAttempt = crearAdministradorSchema.safeParse({
       nombreAdmin: "Intruso",
       correoAdmin: "intruso@empresa.com",
-      contrasenia: "UnaClaveSegura2026!",
       rolAdmin: "OPERADOR",
       esEncargado: true,
       idEmp: "00000000-0000-4000-8000-000000000000",
     });
     expect(extraFieldAttempt.success).toBe(false);
+    expect(
+      crearAdministradorSchema.safeParse({
+        nombreAdmin: "Cuenta",
+        correoAdmin: "cuenta@empresa.com",
+        contrasenia: "Campo legado",
+        rolAdmin: "OPERADOR",
+      }).success,
+    ).toBe(false);
+    const validationWithLegacyPassword = validarCrearAdministrador({
+      nombreAdmin: "Cuenta",
+      correoAdmin: "cuenta@empresa.com",
+      contrasenia: "Campo legado",
+      rolAdmin: "OPERADOR",
+    });
+    expect(validationWithLegacyPassword.success).toBe(false);
 
     expect(idAdminSchema.safeParse(TARGET_ADMIN_ID).success).toBe(true);
     expect(idAdminSchema.safeParse("no-es-uuid").success).toBe(false);
@@ -199,6 +220,7 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
         correoAdmin: ADMIN_SESSION.correoAdmin,
         rolAdmin: "ADMIN_EMPRESA",
         esEncargado: true,
+        cuentaActivada: true,
       },
     ]);
 
@@ -216,10 +238,13 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
         },
       }),
     );
+    expect(mocks.findMany.mock.calls[0]?.[0].select).toHaveProperty(
+      "cuentaActivada",
+      true,
+    );
   });
 
-  it("POST crea un nuevo operador, hashea la contraseña y registra en bitácora sin guardar secretos", async () => {
-    const plainPassword = "ClaveSuperSegura2026!";
+  it("POST crea una cuenta pendiente, guarda un hash aleatorio e invita sin guardar secretos en bitácora", async () => {
     mocks.findUnique.mockResolvedValue(null);
     mocks.create.mockResolvedValue({
       idAdmin: TARGET_ADMIN_ID,
@@ -227,12 +252,12 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       correoAdmin: "nuevo@empresa.com",
       rolAdmin: "OPERADOR",
       esEncargado: false,
+      cuentaActivada: false,
     });
 
     const req = jsonPostRequest({
       nombreAdmin: "Nuevo Operador",
       correoAdmin: "nuevo@empresa.com",
-      contrasenia: plainPassword,
       rolAdmin: "OPERADOR",
     });
 
@@ -241,7 +266,18 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     expect(res.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     const body = await res.json();
     expect(body.administrador.correoAdmin).toBe("nuevo@empresa.com");
-    expect(mocks.hashPassword).toHaveBeenCalledWith(plainPassword);
+    expect(body.administrador.cuentaActivada).toBe(false);
+    expect(mocks.hashPassword).toHaveBeenCalledWith(expect.stringMatching(/^[A-Za-z0-9_-]{43}$/));
+    expect(mocks.emitirInvitacion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idAdmin: TARGET_ADMIN_ID,
+        idEmp: ADMIN_SESSION.empresa.idEmp,
+        correoAdmin: "nuevo@empresa.com",
+        razonSocial: ADMIN_SESSION.empresa.razonSocial,
+        idActor: ADMIN_SESSION.idAdmin,
+        accionBitacora: "INVITACION_ENVIADA",
+      }),
+    );
     expect(mocks.registrarBitacora).toHaveBeenCalledWith(
       expect.objectContaining({
         idEmp: ADMIN_SESSION.empresa.idEmp,
@@ -253,7 +289,7 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
     );
 
     const auditPayload = JSON.stringify(mocks.registrarBitacora.mock.calls[0]?.[0]);
-    expect(auditPayload).not.toContain(plainPassword);
+    expect(auditPayload).not.toContain("nuevo@empresa.com");
     expect(auditPayload).not.toContain("$2b$12$fakehashedpassword");
   });
 
@@ -273,7 +309,6 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
         jsonPostRequest({
           nombreAdmin: "Nuevo integrante",
           correoAdmin: `nuevo-${index}@empresa.com`,
-          contrasenia: "ClaveSuperSegura2026!",
           rolAdmin,
         }),
       );
@@ -290,7 +325,6 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       jsonPostRequest({
         nombreAdmin: "Administrador no permitido",
         correoAdmin: "admin-no-permitido@empresa.com",
-        contrasenia: "ClaveSuperSegura2026!",
         rolAdmin: "ADMIN_EMPRESA",
       }),
     );
@@ -298,7 +332,6 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       jsonPostRequest({
         nombreAdmin: "Superadministrador no permitido",
         correoAdmin: "super-no-permitido@empresa.com",
-        contrasenia: "ClaveSuperSegura2026!",
         rolAdmin: "SUPERADMIN",
       }),
     );
@@ -319,7 +352,6 @@ describe("API /api/administradores (GET, POST, DELETE)", () => {
       jsonPostRequest({
         nombreAdmin: "Duplicado",
         correoAdmin: "duplicado@empresa.com",
-        contrasenia: "ClaveSuperSegura2026!",
         rolAdmin: "OPERADOR",
       }),
     );
@@ -684,9 +716,8 @@ describe("Componente UI AdminCrudSection", () => {
     expect(
       (screen.getByLabelText("Correo electrónico") as HTMLInputElement).autocomplete,
     ).toBe("off");
-    expect(
-      (screen.getByLabelText("Contraseña inicial") as HTMLInputElement).autocomplete,
-    ).toBe("new-password");
+    expect(screen.queryByLabelText("Contraseña inicial")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Generar contraseña segura/ })).toBeNull();
 
     // Crear nuevo integrante
     fetchMock.mockResolvedValueOnce({
@@ -698,6 +729,7 @@ describe("Componente UI AdminCrudSection", () => {
           correoAdmin: "sofia@empresa.com",
           rolAdmin: "OPERADOR",
           esEncargado: false,
+          cuentaActivada: false,
         },
       }),
     });
@@ -708,13 +740,11 @@ describe("Componente UI AdminCrudSection", () => {
     fireEvent.change(screen.getByLabelText("Correo electrónico"), {
       target: { value: "sofia@empresa.com" },
     });
-    fireEvent.change(screen.getByLabelText("Contraseña inicial"), {
-      target: { value: "FraseSeguraDePrueba2026!" },
-    });
     fireEvent.click(screen.getByRole("button", { name: "Registrar integrante" }));
 
     await screen.findByText("Sofía Hernández");
-    expect(screen.getByText(/Cuenta creada para Sofía Hernández/)).toBeTruthy();
+    expect(screen.getByText("Invitación pendiente")).toBeTruthy();
+    expect(screen.getByText(/Invitación enviada a Sofía Hernández/)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/administradores",
       expect.objectContaining({
@@ -724,6 +754,12 @@ describe("Componente UI AdminCrudSection", () => {
         }),
       }),
     );
+    const createRequest = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(createRequest.body))).toEqual({
+      nombreAdmin: "Sofía Hernández",
+      correoAdmin: "sofia@empresa.com",
+      rolAdmin: "OPERADOR",
+    });
 
     // Eliminar integrante con modal de confirmación
     fetchMock.mockResolvedValueOnce({
@@ -762,6 +798,7 @@ describe("Componente UI AdminCrudSection", () => {
         correoAdmin: "mi-cuenta@empresa.com",
         rolAdmin: "ADMIN_EMPRESA",
         esEncargado: false,
+        cuentaActivada: false,
       },
       {
         idAdmin: TARGET_ADMIN_ID,
@@ -769,6 +806,7 @@ describe("Componente UI AdminCrudSection", () => {
         correoAdmin: "par@empresa.com",
         rolAdmin: "ADMIN_EMPRESA",
         esEncargado: false,
+        cuentaActivada: false,
       },
       {
         idAdmin: "55555555-5555-4555-8555-555555555555",
@@ -776,6 +814,7 @@ describe("Componente UI AdminCrudSection", () => {
         correoAdmin: "super@empresa.com",
         rolAdmin: "SUPERADMIN",
         esEncargado: false,
+        cuentaActivada: false,
       },
       {
         idAdmin: "66666666-6666-4666-8666-666666666666",
@@ -783,6 +822,7 @@ describe("Componente UI AdminCrudSection", () => {
         correoAdmin: "operador@empresa.com",
         rolAdmin: "OPERADOR",
         esEncargado: false,
+        cuentaActivada: false,
       },
       {
         idAdmin: "77777777-7777-4777-8777-777777777777",
@@ -790,6 +830,7 @@ describe("Componente UI AdminCrudSection", () => {
         correoAdmin: "titular@empresa.com",
         rolAdmin: "ADMIN_EMPRESA",
         esEncargado: true,
+        cuentaActivada: false,
       },
     ];
 
@@ -807,7 +848,22 @@ describe("Componente UI AdminCrudSection", () => {
     expect(screen.queryByLabelText("Cambiar rol de Superadministrador")).toBeNull();
     expect(screen.queryByRole("button", { name: "Eliminar a Administrador par" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Eliminar a Titular" })).toBeNull();
-    expect(screen.getByLabelText("Cambiar rol de Operador")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Reenviar invitación a Mi cuenta" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reenviar invitación a Administrador par" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reenviar invitación a Superadministrador" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reenviar invitación a Titular" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Reenviar invitación a Operador" }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Cambiar rol de Operador")).toBeNull();
     expect(
       Array.from((screen.getByLabelText("Rol asignado") as HTMLSelectElement).options).map(
         (option) => option.value,
@@ -826,7 +882,13 @@ describe("Componente UI AdminCrudSection", () => {
 
     expect(screen.getByLabelText("Cambiar rol de Administrador par")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Eliminar a Administrador par" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Reenviar invitación a Administrador par" }),
+    ).toBeTruthy();
     expect(screen.queryByLabelText("Cambiar rol de Superadministrador")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reenviar invitación a Superadministrador" }),
+    ).toBeNull();
     expect(
       Array.from((screen.getByLabelText("Rol asignado") as HTMLSelectElement).options).map(
         (option) => option.value,
@@ -834,12 +896,20 @@ describe("Componente UI AdminCrudSection", () => {
     ).toEqual(["OPERADOR", "ADMIN_EMPRESA"]);
   });
 
-  it("permite mostrar/ocultar la contraseña inicial, generar una contraseña segura válida y copiarla al portapapeles con toast", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
+  it("permite reenviar invitaciones pendientes y comunica el cooldown del servidor", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({ error: "Espera 60 segundos antes de reenviar." }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
     dismissToast();
 
     render(
@@ -848,55 +918,32 @@ describe("Componente UI AdminCrudSection", () => {
           currentEmail="titular@empresa.com"
           currentRole="ADMIN_EMPRESA"
           canManageInitial={true}
-          initialAdmins={initialAdmins}
+          initialAdmins={[
+            initialAdmins[0]!,
+            { ...initialAdmins[1]!, cuentaActivada: false },
+          ]}
         />
         <ToastViewport />
       </>,
     );
 
-    const passwordInput = screen.getByLabelText("Contraseña inicial") as HTMLInputElement;
-    expect(passwordInput.type).toBe("password");
-
-    // Botón Mostrar / Ocultar
-    const toggleBtn = screen.getByRole("button", { name: "Mostrar contraseña inicial" });
-    fireEvent.click(toggleBtn);
-    expect(passwordInput.type).toBe("text");
-    fireEvent.click(screen.getByRole("button", { name: "Ocultar contraseña inicial" }));
-    expect(passwordInput.type).toBe("password");
-
-    // Generar contraseña segura y verificar contra passwordSchema
-    fireEvent.change(screen.getByLabelText("Nombre completo"), {
-      target: { value: "Roberto Gómez" },
+    expect(screen.getByText("Invitación pendiente")).toBeTruthy();
+    const resendButton = screen.getByRole("button", {
+      name: "Reenviar invitación a Valeria Operación",
     });
-    fireEvent.change(screen.getByLabelText("Correo electrónico"), {
-      target: { value: "roberto@empresa.com" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Generar contraseña segura" }));
-
-    expect(passwordInput.value.length).toBeGreaterThanOrEqual(15);
-    expect(passwordInput.type).toBe("text");
-    expect(passwordSchema.safeParse(passwordInput.value).success).toBe(true);
-    expect(
-      crearAdministradorSchema.safeParse({
-        nombreAdmin: "Roberto Gómez",
-        correoAdmin: "roberto@empresa.com",
-        contrasenia: passwordInput.value,
-        rolAdmin: "OPERADOR",
-      }).success,
-    ).toBe(true);
-
-    // Verifica que 20 ejecuciones consecutivas del generador cumplan siempre passwordSchema
-    for (let i = 0; i < 20; i++) {
-      const sample = generarContraseniaSegura(["Roberto Gómez", "roberto@empresa.com"]);
-      expect(passwordSchema.safeParse(sample).success).toBe(true);
-    }
-
-    // Copiar contraseña al portapapeles y mostrar toast
-    fireEvent.click(screen.getByRole("button", { name: "Copiar contraseña inicial" }));
+    fireEvent.click(resendButton);
+    await screen.findByText("Invitación reenviada");
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(passwordInput.value);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/administradores/${TARGET_ADMIN_ID}/reenviar-invitacion`,
+        expect.objectContaining({ method: "POST" }),
+      );
     });
-    await screen.findByText("Contraseña copiada");
+    dismissToast();
+
+    fireEvent.click(resendButton);
+    await screen.findByText("Espera antes de reenviar");
+    expect(screen.getByText("Espera 60 segundos antes de reenviar.")).toBeTruthy();
     dismissToast();
   });
 
