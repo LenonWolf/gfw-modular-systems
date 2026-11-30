@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adminSchema, companySchema, emailSchema, isRfc, loginSchema, passwordSchema, states } from "../../src/lib/validation/onboarding";
+import { adminSchema, companySchema, emailSchema, isRfc, loginSchema, passwordSchema, revalidarSesionSchema, states } from "../../src/lib/validation/onboarding";
 import { checkLogoDimensions, checkLogoHeader } from "../../src/lib/validation/logo";
 
 const company = { razonSocial: "Empresa de prueba", correoEmp: "demo@example.com", rfc: "ABC200101AB1", giro: "Consultoría", estadoEmp: "16", municipioEmp: "16053" };
@@ -72,6 +72,11 @@ describe("Passwords", () => {
     expect(loginSchema.safeParse({ correoAdmin: admin.correoAdmin, contraseniaAdmin: "x" }).success).toBe(true);
     expect(loginSchema.safeParse({ correoAdmin: admin.correoAdmin, contraseniaAdmin: "" }).success).toBe(false);
     expect(loginSchema.safeParse({ correoAdmin: admin.correoAdmin, contraseniaAdmin: "x".repeat(129) }).success).toBe(false);
+  });
+  it("accepts only the password for session revalidation", () => {
+    expect(revalidarSesionSchema.safeParse({ contraseniaAdmin: "x" }).success).toBe(true);
+    expect(revalidarSesionSchema.safeParse({ contraseniaAdmin: "x", correoAdmin: admin.correoAdmin }).success).toBe(false);
+    expect(revalidarSesionSchema.safeParse({ contraseniaAdmin: "" }).success).toBe(false);
   });
 });
 describe("Logo checks", () => {

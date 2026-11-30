@@ -8,7 +8,7 @@ vi.mock("next-auth", () => ({ getServerSession: mocks.session }));
 vi.mock("@/lib/password", () => ({ verifyPassword: vi.fn(), verifyPasswordDummy: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ registrarBitacora: vi.fn() }));
 
-import { authOptions } from "@/lib/auth";
+import { authOptions, DURACION_SESION_SEGUNDOS } from "@/lib/auth";
 import { authorizedAccount, obtenerSesionValida } from "@/lib/server/session";
 
 const MARCA = new Date("2026-11-01T10:00:00.000Z");
@@ -24,6 +24,8 @@ const emitido = (extra: Partial<JWT> = {}): Partial<JWT> => ({
   rol: "ADMIN_EMPRESA",
   idEmp: "emp-a",
   credV: MARCA.getTime(),
+  expiraEn: Date.now() + DURACION_SESION_SEGUNDOS * 1000,
+  revalidableHasta: Date.now() + 2 * 60 * 60 * 1000,
   invalido: false,
   authError: false,
   ...extra,
@@ -36,8 +38,13 @@ beforeEach(() => {
 
 describe("callback jwt", () => {
   it("guarda la marca de credenciales al iniciar sesion", async () => {
+    const ahora = Date.now();
     const token = await jwt({}, { id: "admin-a", rol: "ADMIN_EMPRESA", idEmp: "emp-a", credV: MARCA.getTime() });
     expect(token).toMatchObject({ idAdmin: "admin-a", credV: MARCA.getTime(), invalido: false, authError: false });
+    expect(token.expiraEn).toBeGreaterThanOrEqual(
+      ahora + DURACION_SESION_SEGUNDOS * 1000,
+    );
+    expect(token.revalidableHasta).toBeGreaterThanOrEqual(ahora + 2 * 60 * 60 * 1000);
     expect(mocks.find).not.toHaveBeenCalled();
   });
 
@@ -49,6 +56,13 @@ describe("callback jwt", () => {
       where: { idAdmin: "admin-a" },
       select: { credencialesActualizadasEn: true },
     });
+  });
+
+  it("invalida una sesion vencida sin consultar la base", async () => {
+    const token = await jwt(emitido({ expiraEn: Date.now() - 1 }));
+    expect(token.invalido).toBe(true);
+    expect(token.authError).toBe(false);
+    expect(mocks.find).not.toHaveBeenCalled();
   });
 
   it("invalida la sesion cuando las credenciales cambiaron despues de emitirla", async () => {
@@ -95,8 +109,12 @@ describe("callback jwt", () => {
 
 describe("callback session y obtenerSesionValida", () => {
   it("expone el estado de invalidez al servidor", async () => {
-    expect((await sesion(emitido({ invalido: true }))).invalido).toBe(true);
-    expect((await sesion(emitido())).invalido).toBe(false);
+    const token = emitido();
+    expect((await sesion({ ...token, invalido: true })).invalido).toBe(true);
+    const session = await sesion(token);
+    expect(session.invalido).toBe(false);
+    expect(session.expiraEn).toBe(token.expiraEn);
+    expect(session.revalidableHasta).toBe(token.revalidableHasta);
   });
 
   it("expone el error temporal sin marcar la sesion como invalida", async () => {

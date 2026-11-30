@@ -45,7 +45,10 @@ export async function proxy(req: NextRequest) {
         token = null; // token corrupto o alterado = sin sesion
     }
     
-    const tieneToken = Boolean(token?.idAdmin) && token?.invalido !== true;
+    const expirado =
+        typeof token?.expiraEn !== "number" || Date.now() >= token.expiraEn;
+    const tieneToken =
+        Boolean(token?.idAdmin) && token?.invalido !== true && !expirado;
     
     // 1. sin sesion intentando entrar a una ruta privada -> /iniciar-sesion
     if (esPrivada && !tieneToken) {
