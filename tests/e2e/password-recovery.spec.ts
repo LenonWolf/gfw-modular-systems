@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("Log-In enlaza a la recuperacion de contraseña", async ({ page }) => {
-  await page.goto("/log-in");
+  await page.goto("/iniciar-sesion");
   await page.getByRole("link", { name: "¿Olvidaste tu contraseña?" }).click();
   await expect(page).toHaveURL(/\/recuperar-contrasena$/);
   await expect(page.getByRole("heading", { name: /¿Olvidaste tu contraseña\?/ })).toBeVisible();
@@ -100,16 +100,18 @@ test("verificar el codigo con teclado: error, reenvio bloqueado y avance", async
   await expect(page).toHaveURL(/\/recuperar-contrasena\/nueva$/);
 });
 
-test("el panel de soporte muestra el correo de prueba y se cierra con Escape", async ({ page, context }) => {
+test("el panel de soporte muestra el correo oficial y se cierra con Escape", async ({ page, context }) => {
   await poner(context, "gfw_rec", cookieFlujo());
   await page.goto("/recuperar-contrasena/verificar");
   const boton = page.getByRole("button", { name: "Contactar soporte" });
   await expect(boton).toHaveAttribute("aria-expanded", "false");
   await boton.click();
   await expect(boton).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("l22121300@morelia.tecnm.mx")).toBeVisible();
-  await expect(page.getByText(/aún no está habilitado/)).toBeVisible();
-  await expect(page.locator('a[href^="mailto:l22121300"]')).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "soporte.gfw@gmail.com" })).toHaveAttribute(
+    "href",
+    "mailto:soporte.gfw@gmail.com",
+  );
+  await expect(page.getByText(/Para consultas sobre tu cuenta/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(boton).toHaveAttribute("aria-expanded", "false");
   await expect(boton).toBeFocused();
@@ -129,12 +131,12 @@ test("nueva contraseña: valida y regresa a Log-In con el aviso", async ({ page,
   await page.locator("#nuevaContrasenia").fill(clave);
   await page.locator("#confirmarContrasenia").fill(clave);
   await page.getByRole("button", { name: /Guardar contraseña/ }).click();
-  await expect(page).toHaveURL(/\/log-in\?recuperada=1$/);
+  await expect(page).toHaveURL(/\/iniciar-sesion\?recuperada=1$/);
   await expect(page.getByText("Contraseña actualizada")).toBeVisible();
 });
 
 test("los pies de pagina enlazan el aviso y las condiciones", async ({ page }) => {
-  for (const ruta of ["/", "/log-in", "/sign-up", "/recuperar-contrasena"]) {
+  for (const ruta of ["/", "/iniciar-sesion", "/registro", "/recuperar-contrasena"]) {
     await page.goto(ruta);
     const pie = page.locator("footer").first();
     await expect(pie.getByRole("link", { name: "Aviso de privacidad" })).toHaveAttribute("href", "/aviso-de-privacidad");
@@ -143,7 +145,7 @@ test("los pies de pagina enlazan el aviso y las condiciones", async ({ page }) =
 });
 
 test("leer los documentos desde Sign-Up no pierde los datos capturados", async ({ page, context }) => {
-  await page.goto("/sign-up");
+  await page.goto("/registro");
   await page.locator("#razonSocial").fill("Empresa de prueba");
   await page.locator("#correoEmp").fill("demo@example.com");
   await page.locator("#rfc").fill("ABC200101AB1");

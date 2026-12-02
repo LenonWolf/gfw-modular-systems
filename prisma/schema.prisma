@@ -47,6 +47,7 @@ model Administrador {
   correoAdmin      String     @unique
   rolAdmin RolAdmin @default(ADMIN_EMPRESA)
   esEncargado      Boolean    @default(false)
+  cuentaActivada   Boolean    @default(true)
   secretoMFA       String?
   intentosFallidos Int       @default(0)
   bloqueadoHasta   DateTime?
@@ -55,6 +56,7 @@ model Administrador {
 
   bitacoras        Bitacora[]
   recuperaciones   RecuperacionContrasenia[]
+  invitaciones     InvitacionAdmin[]
 }
 
 model Bitacora {
@@ -155,6 +157,18 @@ model RecuperacionContrasenia {
   tokenExpiraEn DateTime?
   usadoEn       DateTime?
   creadoEn      DateTime      @default(now())
+
+  @@index([idAdmin, creadoEn])
+}
+
+model InvitacionAdmin {
+  idInv           String        @id @default(uuid()) @db.Uuid
+  idAdmin         String        @db.Uuid
+  administrador   Administrador @relation(fields: [idAdmin], references: [idAdmin], onDelete: Cascade)
+  tokenHash       String        @unique
+  expiraEn        DateTime
+  usadoEn         DateTime?
+  creadoEn        DateTime      @default(now())
 
   @@index([idAdmin, creadoEn])
 }

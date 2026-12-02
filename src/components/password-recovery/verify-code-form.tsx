@@ -52,6 +52,20 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
   const pendiente = useRef(false);
 
   useEffect(() => {
+    if (!soporte) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSoporte(false);
+        botonSoporte.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [soporte]);
+
+  useEffect(() => {
     if (espera <= 0) return;
     const id = setTimeout(() => setEspera((s) => s - 1), 1000);
     return () => clearTimeout(id);
@@ -202,15 +216,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
             >
               {busy ? "Verificando…" : "Verificar"}
             </Button>
-            <div
-              className="text-sm text-deep"
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && soporte) {
-                  setSoporte(false);
-                  botonSoporte.current?.focus();
-                }
-              }}
-            >
+            <div className="text-sm text-deep">
               ¿Problemas para iniciar sesión?{" "}
               <button
                 ref={botonSoporte}
@@ -228,8 +234,12 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                   className="mt-1 rounded border border-forest bg-sage p-3 text-xs leading-relaxed"
                 >
                   <p className="font-semibold">Soporte</p>
-                  {/* texto y no mailto: este correo de prueba todavía no atiende solicitudes */}
-                  <p className="break-all font-mono text-[12px]">{SOPORTE_CORREO}</p>
+                  <a
+                    href={`mailto:${SOPORTE_CORREO}`}
+                    className="break-all font-mono text-[12px] underline underline-offset-2"
+                  >
+                    {SOPORTE_CORREO}
+                  </a>
                   <p className="mt-1">{SOPORTE_NOTA}</p>
                 </div>
               )}

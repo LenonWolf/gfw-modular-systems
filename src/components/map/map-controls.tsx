@@ -1,4 +1,5 @@
 "use client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_MAP_SIZE,
@@ -10,14 +11,15 @@ import {
   normalizeMapSize,
   type MapSize,
 } from "@/lib/mapas/size";
-import { api, ApiError, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "./cloud";
-import { pointsWithinRect } from "./geometry";
+import { api, ApiError, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "@/lib/mapas/cloud";
+import { pointsWithinRect } from "@/lib/mapas/geometry";
 import { failure, messageFor, progress, success, type MessageContext, type UserMessage } from "@/lib/client/user-messages";
 import { StatusMessage } from "@/components/ui/status-message";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import type { Shape } from "./types";
+import type { Shape } from "@/lib/mapas/types";
 
-export default function MapControls({ shapes, replace, lock, background, size, onSize, registerSave }: {
+export default function MapControls({ owner, shapes, replace, lock, background, size, onSize, registerSave }: {
+  owner: string;
   shapes: Shape[];
   replace: (shapes: Shape[]) => void;
   lock: (locked: boolean) => void;
@@ -79,13 +81,6 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     setMessage(progress("Preparando el editor…"));
     lock(true);
     try {
-      const session = await api<{ user?: { idAdmin?: string; idEmp?: string }; invalido?: boolean; authError?: boolean }>("/api/auth/session");
-      if (session.authError) throw new Error("No se pudo verificar la sesión. Inténtalo de nuevo.");
-      if (!session.user?.idAdmin || !session.user?.idEmp || session.invalido) {
-        setNeedsLogin(true);
-        throw new Error("Tu sesión expiró. Inicia sesión de nuevo para cargar o guardar mapas.");
-      }
-      const owner = session.user.idEmp;
       if (!alive()) return;
 
       const cached = cachedWorkspace();
@@ -96,8 +91,15 @@ export default function MapControls({ shapes, replace, lock, background, size, o
       try {
         const list = await api<{ idMapa: string; nombre: string }[]>("/api/mapas");
         if (alive()) setMaps(list);
-      } catch {
-        if (alive()) setMessage(failure("No se pudo cargar la lista de mapas guardados. Puedes seguir editando y guardar el mapa; recarga la página para ver la lista."));
+      } catch (error) {
+        if (alive()) {
+          if (error instanceof ApiError && error.status === 401) {
+            setNeedsLogin(true);
+            setMessage(failure("Tu sesión expiró. Inicia sesión de nuevo para cargar o guardar mapas."));
+          } else {
+            setMessage(failure("No se pudo cargar la lista de mapas guardados. Puedes seguir editando y guardar el mapa; recarga la página para ver la lista."));
+          }
+        }
       }
     } catch (e) {
       if (alive()) {
@@ -158,7 +160,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     };
     // Inicializa una sola vez; las recargas manuales usan initialize.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [owner]);
   useEffect(() => {
     if (!workspace) return;
     background(workspace.imagenMapa ? `/api/mapas/imagen?path=${encodeURIComponent(workspace.imagenMapa)}` : null);
@@ -237,7 +239,7 @@ export default function MapControls({ shapes, replace, lock, background, size, o
     <StatusMessage message={message} className="map-feedback">
       {loadFailed && <button type="button" className="map-feedback-action" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</button>}
       {!loadFailed && message.tone === "error" && message.action === "retry" && <button type="button" className="map-feedback-action" disabled={busy} onClick={retry}>Reintentar</button>}
-      {needsLogin && <a href="/log-in" className="map-feedback-action">Iniciar sesión</a>}
+      {needsLogin && <a href="/iniciar-sesion" className="map-feedback-action">Iniciar sesión</a>}
     </StatusMessage>
     <ConfirmDialog open={confirming === "new"} title="¿Crear un mapa nuevo?" description="Los cambios sin guardar del mapa actual se descartarán. Guarda el mapa antes si quieres conservarlos."
       confirmLabel="Crear mapa nuevo" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); startNewMap(); }} />

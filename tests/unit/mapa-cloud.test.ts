@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
-import { api, hydrate, saveWorkspace, cachedWorkspace, type CloudMap } from "@/app/mapa/cloud";
-import { getArea } from "@/app/mapa/area-storage";
+import { api, hydrate, saveWorkspace, cachedWorkspace, type CloudMap } from "@/lib/mapas/cloud";
+import { getArea } from "@/lib/mapas/area-storage";
 const map: CloudMap = { idMapa: "baee1f04-46db-4b96-8709-7140acd98a24", nombre: "Prueba", version: 1, ancho: 900, alto: 600, imagenMapa: null, figuras: [
   { idFigura: "cc7c6c7c-22d4-4c5b-9f3f-219e37c15917", tipo: "LINEA", vertices: [{ x: 1, y: 2 }, { x: 3, y: 4 }], color: null, rotacion: 0, area: null },
   { idFigura: "aa7c6c7c-22d4-4c5b-9f3f-219e37c15917", tipo: "TRIANGULO", vertices: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }], color: "#ffffff", rotacion: 15, area: { idArea: "bb7c6c7c-22d4-4c5b-9f3f-219e37c15917", nombre: "Área", descripcion: "Detalles", imagen: "empresa/archivo.webp", createdAt: "2026-11-06", updatedAt: "2026-11-06" } },

@@ -15,6 +15,7 @@ import TermsPage from "@/app/condiciones-de-uso/page";
 import Home from "@/app/page";
 import { AuthShell } from "@/components/onboarding/visuals";
 import { LegalLinks } from "@/components/legal/legal-links";
+import { SOPORTE_CORREO } from "@/lib/site-info";
 
 afterEach(cleanup);
 
@@ -39,7 +40,7 @@ it("el aviso de privacidad cubre el contenido minimo y nombra al responsable", (
   }
   expect(screen.getByText(/Última actualización/)).toBeTruthy();
   expect(screen.getAllByText(/Instituto Tecnológico de Morelia/).length).toBeGreaterThan(0);
-  expect(screen.getAllByText("l22121300@morelia.tecnm.mx").length).toBeGreaterThan(0);
+  expect(screen.getAllByText(SOPORTE_CORREO).length).toBeGreaterThan(0);
   expect(screen.getByText(/Por confirmar/)).toBeTruthy();
 });
 

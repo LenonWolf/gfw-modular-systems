@@ -13,7 +13,7 @@ it("consulta solo la bitácora de la empresa indicada, de la más reciente a la 
   const args = mocks.findMany.mock.calls[0][0];
   expect(args.where).toEqual({ idEmp: "empresa-sesion" });
   expect(args.orderBy[0]).toEqual({ fechaBit: "desc" });
-  expect(args.take).toBe(200);
+  expect(args.take).toBe(50);
 });
 
 it("traduce las acciones y agrega el nombre del recurso", async () => {
@@ -24,6 +24,52 @@ it("traduce las acciones y agrega el nombre del recurso", async () => {
   const eventos = await eventosDelPanel("empresa-sesion");
   expect(eventos[0]).toEqual({ id: "b1", actor: "Regina", action: "Creación", entity: "Mapa: Planta baja", timestamp: "2026-11-16T10:00:00.000Z" });
   expect(eventos[1]).toMatchObject({ action: "Acceso", entity: "Inicio de sesión" });
+});
+
+it("traduce los eventos de revalidación de sesión", async () => {
+  const acciones = [
+    "REVALIDACION_OK",
+    "REVALIDACION_FALLIDA",
+    "REVALIDACION_BLOQUEO",
+  ];
+  mocks.findMany.mockResolvedValue(acciones.map((accionBit, index) => ({
+    idBit: `b${index}`,
+    accionBit,
+    fechaBit: new Date("2026-11-16T08:00:00Z"),
+    historialBit: null,
+    administrador: { nombreAdmin: "Regina" },
+  })));
+
+  const eventos = await eventosDelPanel("empresa-sesion");
+
+  expect(eventos.map(({ action, entity }) => ({ action, entity }))).toEqual([
+    { action: "Acceso", entity: "Revalidación de sesión" },
+    { action: "Acceso", entity: "Intento de revalidación fallido" },
+    { action: "Seguridad", entity: "Cuenta bloqueada al revalidar sesión" },
+  ]);
+});
+
+it("traduce las acciones de invitaciones y activación", async () => {
+  const acciones = [
+    "INVITACION_ENVIADA",
+    "INVITACION_REENVIADA",
+    "CUENTA_ACTIVADA",
+  ];
+  mocks.findMany.mockResolvedValue(acciones.map((accionBit, index) => ({
+    idBit: `inv${index}`,
+    accionBit,
+    fechaBit: new Date("2026-11-16T08:00:00Z"),
+    historialBit: null,
+    administrador: { nombreAdmin: "Regina" },
+  })));
+
+  const eventos = await eventosDelPanel("empresa-sesion");
+
+  expect(eventos.map(({ action, entity }) => ({ action, entity }))).toEqual([
+    { action: "Creación", entity: "Invitación de administrador enviada" },
+    { action: "Actualización", entity: "Invitación de administrador reenviada" },
+    { action: "Acceso", entity: "Cuenta activada" },
+  ]);
 });
 
 it("no truena con acciones desconocidas o detalle inválido y no expone el detalle completo", async () => {

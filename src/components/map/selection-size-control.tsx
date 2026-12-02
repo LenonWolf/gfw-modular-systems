@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, type FormEvent } from "react";
-import { MIN_RESIZE_SIZE } from "./resize";
+import { MIN_RESIZE_SIZE } from "../../lib/mapas/resize";
 
 export type SelectionSizeDraft = { width: string; height: string };
 

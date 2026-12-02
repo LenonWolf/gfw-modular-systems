@@ -17,6 +17,7 @@ import { VerifyCodeForm } from "@/components/password-recovery/verify-code-form"
 import { RequestForm } from "@/components/password-recovery/request-form";
 import { NewPasswordForm } from "@/components/password-recovery/new-password-form";
 import { LoginForm } from "@/components/onboarding/forms";
+import { SOPORTE_CORREO } from "@/lib/site-info";
 
 const respuesta = (status: number, cuerpo: unknown) =>
   Promise.resolve(new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json" } }));
@@ -68,22 +69,23 @@ it("reenvia el codigo sin enviar el correo (el servidor lo toma de la cookie)", 
   await screen.findByRole("button", { name: /Reenviar en 1:00/ });
 });
 
-it("el panel de soporte muestra el correo de prueba como texto y se cierra con Escape", () => {
+it("el panel de soporte ofrece el correo oficial como enlace y se cierra con Escape", () => {
   render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
   const boton = screen.getByRole("button", { name: "Contactar soporte" });
   expect(boton.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText("l22121300@morelia.tecnm.mx")).toBeNull();
+  expect(screen.queryByRole("link", { name: SOPORTE_CORREO })).toBeNull();
 
   fireEvent.click(boton);
   expect(boton.getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getByText("l22121300@morelia.tecnm.mx")).toBeTruthy();
-  expect(screen.getByText(/aún no está habilitado/)).toBeTruthy();
-  expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+  expect(screen.getByRole("link", { name: SOPORTE_CORREO }).getAttribute("href")).toBe(
+    `mailto:${SOPORTE_CORREO}`,
+  );
+  expect(screen.getByText(/Para consultas sobre tu cuenta/)).toBeTruthy();
 
   boton.focus();
   fireEvent.keyDown(boton, { key: "Escape" });
   expect(boton.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText("l22121300@morelia.tecnm.mx")).toBeNull();
+  expect(screen.queryByRole("link", { name: SOPORTE_CORREO })).toBeNull();
   expect(document.activeElement).toBe(boton);
 });
 
@@ -159,7 +161,7 @@ it("guarda la contraseña nueva y dirige a Log-In con el aviso", async () => {
   fireEvent.change(screen.getByLabelText("Nueva contraseña", { exact: true }), { target: { value: clave } });
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), { target: { value: clave } });
   fireEvent.click(screen.getByRole("button", { name: /Guardar contraseña/ }));
-  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/log-in?recuperada=1"));
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/iniciar-sesion?recuperada=1"));
   expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({ contrasenia: clave, confirmarContrasenia: clave });
 });
 

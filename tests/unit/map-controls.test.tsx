@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import MapControls from "@/app/mapa/MapControls";
-import { ApiError } from "@/app/mapa/cloud";
+import MapControls from "@/components/map/map-controls";
+import { ApiError } from "@/lib/mapas/cloud";
 import { DEFAULT_MAP_SIZE } from "@/lib/mapas/size";
-import type { Shape } from "@/app/mapa/types";
+import type { Shape } from "@/lib/mapas/types";
 const mock = vi.hoisted(() => ({ api: vi.fn(), save: vi.fn(), hydrate: vi.fn(), cache: vi.fn(), cached: vi.fn() }));
-vi.mock("@/app/mapa/cloud", () => ({
+vi.mock("@/lib/mapas/cloud", () => ({
   api: mock.api,
   saveWorkspace: mock.save,
   hydrate: mock.hydrate,
@@ -22,20 +22,22 @@ vi.mock("@/app/mapa/cloud", () => ({
 const workspace = { owner: "empresa", nombre: "Mi mapa", ancho: 900, alto: 600, shapes: [] };
 const renderControls = (shapes: Shape[] = []) => {
   const onSize = vi.fn();
-  render(<MapControls shapes={shapes} replace={vi.fn()} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={onSize} />);
+  render(<MapControls owner="empresa" shapes={shapes} replace={vi.fn()} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={onSize} />);
   return { onSize };
 };
 beforeEach(() => {
   vi.resetAllMocks();
   mock.cached.mockReturnValue(null);
-  mock.api.mockImplementation((url: string) => Promise.resolve(url === "/api/auth/session" ? { user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false } : []));
+  mock.api.mockResolvedValue([]);
 });
 afterEach(cleanup);
-it("inicia con sesión y guarda el mapa completo desde el botón", async () => {
+it("usa el propietario validado en servidor y guarda el mapa completo", async () => {
   const replace = vi.fn();
   mock.save.mockResolvedValue({ ...workspace, id: "mapa", version: 1 });
-  render(<MapControls shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
+  render(<MapControls owner="empresa" shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
   await screen.findByText(/Listo\. Pulsa/);
+  expect(mock.api).toHaveBeenCalledTimes(1);
+  expect(mock.api).toHaveBeenCalledWith("/api/mapas");
   fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
   await screen.findByText("Mapa guardado correctamente.");
   expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({ owner: "empresa", nombre: "Mi mapa", ancho: 900, alto: 600, shapes: [] }));
@@ -43,8 +45,7 @@ it("inicia con sesión y guarda el mapa completo desde el botón", async () => {
 });
 it("permite editar y guardar aunque falle la lista de mapas", async () => {
   let listCalls = 0;
-  mock.api.mockImplementation((url: string) => {
-    if (url === "/api/auth/session") return Promise.resolve({ user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false });
+  mock.api.mockImplementation(() => {
     listCalls += 1;
     return listCalls === 1 ? Promise.reject(new Error("Lista no disponible")) : Promise.resolve([]);
   });
@@ -59,34 +60,12 @@ it("permite editar y guardar aunque falle la lista de mapas", async () => {
   expect(mock.save).toHaveBeenCalled();
 });
 
-it("permite reintentar cuando falla la sesión inicial", async () => {
-  let sessionCalls = 0;
-  mock.api.mockImplementation((url: string) => {
-    if (url !== "/api/auth/session") return Promise.resolve([]);
-    sessionCalls += 1;
-    return sessionCalls === 1
-      ? Promise.reject(new Error("Sesión no disponible"))
-      : Promise.resolve({ user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false });
-  });
-  renderControls();
-
-  await screen.findByText("Sesión no disponible");
-  fireEvent.click(screen.getByRole("button", { name: "Reintentar carga" }));
-
-  await screen.findByText(/Listo\. Pulsa/);
-  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(false);
-});
-
-it("no permite editar y ofrece iniciar sesión cuando la sesión expiró", async () => {
-  mock.api.mockImplementation((url: string) => {
-    if (url === "/api/auth/session") return Promise.resolve({ user: { idEmp: "empresa", idAdmin: "admin" }, invalido: true, authError: false });
-    return Promise.resolve([]);
-  });
+it("ofrece iniciar sesión si la lista de mapas rechaza la sesión", async () => {
+  mock.api.mockRejectedValue(new ApiError(401, "No autenticado"));
   renderControls();
 
   await screen.findByText(/Tu sesión expiró/);
-  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
-  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/iniciar-sesion");
 });
 
 it("ofrece iniciar sesión si guardar responde 401 sin borrar el borrador", async () => {
@@ -97,7 +76,7 @@ it("ofrece iniciar sesión si guardar responde 401 sin borrar el borrador", asyn
   fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
 
   await screen.findByText(/Tu sesión expiró/);
-  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/log-in");
+  expect(screen.getByRole("link", { name: "Iniciar sesión" }).getAttribute("href")).toBe("/iniciar-sesion");
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Mi mapa");
 });
 
@@ -114,7 +93,7 @@ it("conserva el borrador y muestra un conflicto del servidor", async () => {
 it("no restaura el borrador de otra empresa", async () => {
   mock.cached.mockReturnValue({ ...workspace, owner: "otra-empresa", nombre: "Privado" });
   const replace = vi.fn();
-  render(<MapControls shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
+  render(<MapControls owner="empresa" shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
   await screen.findByText(/Listo\. Pulsa/);
   await waitFor(() => expect(replace).toHaveBeenCalledWith([]));
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Mi mapa");
@@ -157,7 +136,7 @@ it.each([
 ])("traduce el estado %i al subir la imagen de fondo", async (status, text) => {
   mock.api.mockImplementation((url: string) => url === "/api/mapas/imagen"
     ? Promise.reject(new ApiError(status, "Formato no permitido"))
-    : Promise.resolve(url === "/api/auth/session" ? { user: { idEmp: "empresa", idAdmin: "admin" }, invalido: false, authError: false } : []));
+    : Promise.resolve([]));
   renderControls();
   await screen.findByText(/Listo\. Pulsa/);
   const file = new File(["x"], "fondo.png", { type: "image/png" });
@@ -168,7 +147,7 @@ it.each([
 
 it("pide confirmación accesible antes de crear un mapa nuevo", async () => {
   const replace = vi.fn();
-  render(<MapControls shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
+  render(<MapControls owner="empresa" shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
   await screen.findByText(/Listo\. Pulsa/);
   replace.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Nuevo mapa" }));

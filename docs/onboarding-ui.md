@@ -2,7 +2,7 @@
 
 > El registro y acceso ya están conectados al backend. La configuración y los pendientes reales se describen en [auth-integration.md](auth-integration.md). Las secciones de demostración de este documento son el alcance histórico de la UI inicial.
 
-Rutas: `/` (Welcome), `/sign-up` (empresa y administrador principal), `/log-in` (acceso real) y `/panel` (empresa y cuenta protegidas).
+Rutas: `/` (Welcome), `/registro` (empresa y administrador principal), `/iniciar-sesion` (acceso real) y `/panel` (empresa y cuenta protegidas).
 
 ## Diseño y mantenimiento
 

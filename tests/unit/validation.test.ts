@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { adminSchema, companySchema, emailSchema, isRfc, loginSchema, passwordSchema, states } from "../../src/lib/validation/onboarding";
+import { adminSchema, companySchema, emailSchema, isRfc, loginSchema, passwordSchema, revalidarSesionSchema, states } from "../../src/lib/validation/onboarding";
 import { checkLogoDimensions, checkLogoHeader } from "../../src/lib/validation/logo";
+import { activarCuentaSchema, VIGENCIA_INVITACION_HORAS } from "../../src/lib/contracts/invitacion";
 
 const company = { razonSocial: "Empresa de prueba", correoEmp: "demo@example.com", rfc: "ABC200101AB1", giro: "Consultoría", estadoEmp: "16", municipioEmp: "16053" };
 const admin = { nombreAdmin: "María O'Connor", correoAdmin: "demo@example.com", contraseniaAdmin: "Una frase de prueba 2026!", confirmarContrasenia: "Una frase de prueba 2026!" };
@@ -72,6 +73,30 @@ describe("Passwords", () => {
     expect(loginSchema.safeParse({ correoAdmin: admin.correoAdmin, contraseniaAdmin: "x" }).success).toBe(true);
     expect(loginSchema.safeParse({ correoAdmin: admin.correoAdmin, contraseniaAdmin: "" }).success).toBe(false);
     expect(loginSchema.safeParse({ correoAdmin: admin.correoAdmin, contraseniaAdmin: "x".repeat(129) }).success).toBe(false);
+  });
+  it("accepts only the password for session revalidation", () => {
+    expect(revalidarSesionSchema.safeParse({ contraseniaAdmin: "x" }).success).toBe(true);
+    expect(revalidarSesionSchema.safeParse({ contraseniaAdmin: "x", correoAdmin: admin.correoAdmin }).success).toBe(false);
+    expect(revalidarSesionSchema.safeParse({ contraseniaAdmin: "" }).success).toBe(false);
+  });
+});
+describe("Invitaciones de administradores", () => {
+  const activation = {
+    token: "token-de-invitacion",
+    nuevaContrasenia: "Una frase de prueba 2026!",
+    confirmarContrasenia: "Una frase de prueba 2026!",
+  };
+
+  it("acepta datos válidos y establece 24 horas de vigencia", () => {
+    expect(activarCuentaSchema.safeParse(activation).success).toBe(true);
+    expect(VIGENCIA_INVITACION_HORAS).toBe(24);
+  });
+
+  it("reutiliza las reglas de contraseña, exige coincidencia y rechaza campos extra", () => {
+    expect(activarCuentaSchema.safeParse({ ...activation, nuevaContrasenia: "corta" }).success).toBe(false);
+    expect(activarCuentaSchema.safeParse({ ...activation, confirmarContrasenia: "Otra frase de prueba 2026!" }).success).toBe(false);
+    expect(activarCuentaSchema.safeParse({ ...activation, idAdmin: "administrador-manipulado" }).success).toBe(false);
+    expect(activarCuentaSchema.safeParse({ ...activation, token: "" }).success).toBe(false);
   });
 });
 describe("Logo checks", () => {

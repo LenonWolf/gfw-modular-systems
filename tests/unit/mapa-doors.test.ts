@@ -9,8 +9,8 @@ import {
   getDoorVisual,
   normalizeDoors,
   resolveDoorPlacement,
-} from "@/app/mapa/doors";
-import type { Door } from "@/app/mapa/types";
+} from "@/lib/mapas/doors";
+import type { Door } from "@/lib/mapas/types";
 
 const square = [-50, -50, 50, -50, 50, 50, -50, 50];
 

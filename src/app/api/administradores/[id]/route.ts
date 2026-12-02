@@ -15,6 +15,7 @@ import {
   verificarLimiteAdmin,
   verificarOrigenAdmin,
 } from "../route";
+import { puedeGestionarRol } from "@/lib/admin-roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,11 +37,17 @@ export const PATCH = conRespuestaSeguraAdmin(
     }
 
     if (parsedId.data === account.idAdmin) {
-      throw new AppError(400, "No puedes modificar tu propia cuenta.");
+      throw new AppError(403, "No puedes modificar tu propia cuenta.");
     }
 
     const rawBody = await leerJsonAdmin(req);
     const operacion = actualizarAdministradorSchema.parse(rawBody);
+    if (
+      operacion.accion === "cambiar_rol" &&
+      !puedeGestionarRol(account.rolAdmin, operacion.rolAdmin)
+    ) {
+      throw Errores.prohibido();
+    }
 
     const objetivo = await prisma.administrador.findFirst({
       where: {
@@ -62,15 +69,14 @@ export const PATCH = conRespuestaSeguraAdmin(
       throw Errores.noEncontrado();
     }
 
-    if (objetivo.rolAdmin === "SUPERADMIN") {
-      throw Errores.prohibido();
-    }
-
     if (objetivo.esEncargado) {
       throw new AppError(
         403,
         "No se puede modificar al encargado titular de la empresa.",
       );
+    }
+    if (!puedeGestionarRol(account.rolAdmin, objetivo.rolAdmin)) {
+      throw Errores.prohibido();
     }
 
     const actualizado = await prisma.$transaction(async (tx) => {
@@ -164,7 +170,7 @@ export const DELETE = conRespuestaSeguraAdmin(
     }
 
     if (parsedId.data === account.idAdmin) {
-      throw new AppError(400, "No puedes eliminar tu propia cuenta.");
+      throw new AppError(403, "No puedes eliminar tu propia cuenta.");
     }
 
     const objetivo = await prisma.administrador.findFirst({
@@ -185,15 +191,14 @@ export const DELETE = conRespuestaSeguraAdmin(
       throw Errores.noEncontrado();
     }
 
-    if (objetivo.rolAdmin === "SUPERADMIN") {
-      throw Errores.prohibido();
-    }
-
     if (objetivo.esEncargado) {
       throw new AppError(
         403,
         "No se puede eliminar al encargado titular de la empresa.",
       );
+    }
+    if (!puedeGestionarRol(account.rolAdmin, objetivo.rolAdmin)) {
+      throw Errores.prohibido();
     }
 
     try {

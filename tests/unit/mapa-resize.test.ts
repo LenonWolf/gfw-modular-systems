@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resizeRejectionMessage, resizeShapesToSize } from "@/app/mapa/resize";
-import type { Shape } from "@/app/mapa/types";
+import { resizeRejectionMessage, resizeShapesToSize } from "@/lib/mapas/resize";
+import type { Shape } from "@/lib/mapas/types";
 
 const mapRect = { x: 0, y: 0, width: 900, height: 600 };
 

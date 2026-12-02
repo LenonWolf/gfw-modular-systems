@@ -61,14 +61,14 @@ import {
   type Point,
   type Rect as GeometryRect,
   type ScaleHandle,
-} from "./geometry";
+} from "@/lib/mapas/geometry";
 import {
   clearSnapSession,
   createSnapSession,
   snapPoint,
   snapTranslationWithSession,
   snapVertexWithSession,
-} from "./snapping";
+} from "@/lib/mapas/snapping";
 import {
   AREA_NAME_MAX_LENGTH,
   createAreaRecord,
@@ -79,7 +79,7 @@ import {
   updateAreaName,
   updateAreaShape,
   upsertArea,
-} from "./area-storage";
+} from "@/lib/mapas/area-storage";
 import {
   DOOR_MAX_PER_SHAPE,
   doorArcPath,
@@ -90,37 +90,37 @@ import {
   type Door,
   type DoorPlacementStatus,
   type DoorTarget,
-} from "./doors";
-import { getLabelLayout } from "./labels";
+} from "@/lib/mapas/doors";
+import { getLabelLayout } from "@/lib/mapas/labels";
 import {
   getCompassLabelPosition,
   getCompassNorthPoints,
   getCompassSouthLine,
   getCompassTicks,
-} from "./compass";
-import { unionRejectionMessage, unionShapes } from "./union";
-import { resizeRejectionMessage, resizeShapesToSize } from "./resize";
+} from "@/lib/mapas/compass";
+import { unionRejectionMessage, unionShapes } from "@/lib/mapas/union";
+import { resizeRejectionMessage, resizeShapesToSize } from "@/lib/mapas/resize";
 import {
   SelectionSizeControl,
   type SelectionSizeDraft,
 } from "./selection-size-control";
-import { getShapeColor, withShapeColor } from "./shape-color";
+import { getShapeColor, withShapeColor } from "@/lib/mapas/shape-color";
 import {
   COMPASS_STYLE,
   DOOR_STYLE,
   LABEL_STYLE,
   MAP_PALETTE,
-} from "./map-visual-style";
+} from "@/lib/mapas/map-visual-style";
 import {
   createHistorySnapshot,
   popHistorySnapshot,
   pushHistorySnapshot,
   type MapHistorySnapshot,
-} from "./history";
-import type { AreaRecord, Shape, Tool } from "./types";
-import MapControls from "./MapControls";
-import AreaPanel from "./AreaPanel";
-import { cachedWorkspace, cacheWorkspace } from "./cloud";
+} from "@/lib/mapas/history";
+import type { AreaRecord, Shape, Tool } from "@/lib/mapas/types";
+import MapControls from "./map-controls";
+import AreaPanel from "./area-panel";
+import { cachedWorkspace, cacheWorkspace } from "@/lib/mapas/cloud";
 import { StatusMessage } from "@/components/ui/status-message";
 import { failure, success, type UserMessage } from "@/lib/client/user-messages";
 
@@ -406,9 +406,8 @@ function DoorGlyph({
   );
 }
 
-export default function Mapa() {
-  const reducedMotion = useReducedMotion();
-  const [Atajosvisible, setAtajosvisible] = useState(false);
+export default function Mapa({ owner }: { owner: string }) {
+const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const stageRef = useRef<Konva.Stage>(null);
   const saveRef = useRef<() => void>(() => {});
@@ -421,6 +420,7 @@ export default function Mapa() {
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoDialogRef = useRef<HTMLDialogElement>(null);
   const areaNameInputRef = useRef<HTMLInputElement>(null);
+  const labelInputRef = useRef<HTMLInputElement>(null);
 
   const marqueeStartRef = useRef<Point | null>(null);
   const marqueeRectRef = useRef<GeometryRect | null>(null);
@@ -503,6 +503,12 @@ export default function Mapa() {
     width: number;
     value: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (labelEditor) {
+      labelInputRef.current?.focus();
+    }
+  }, [labelEditor]);
 
   useEffect(() => {
     shapesRef.current = shapes;
@@ -2307,7 +2313,7 @@ export default function Mapa() {
       </nav>
       <h1 className="mb-4 mt-16 text-3xl font-medium tracking-tight sm:mt-4 sm:text-4xl">Editor de mapas</h1>
       
-      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} registerSave={registerSave} />
+      <MapControls owner={owner} shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} registerSave={registerSave} />
 
       <div inert={cloudBusy} aria-busy={cloudBusy} className="flex w-full max-w-full flex-wrap items-start justify-center gap-4 px-4">
 
@@ -2899,9 +2905,6 @@ export default function Mapa() {
                 stroke={MAP_PALETTE.forest}
                 strokeWidth={4}
               />
-            </Layer>
-
-            <Layer listening={false}>
               <Group
                 x={Math.max(
                   4,
@@ -2920,7 +2923,7 @@ export default function Mapa() {
 
           {labelEditor && (
             <input
-              autoFocus
+              ref={labelInputRef}
               maxLength={AREA_NAME_MAX_LENGTH}
               value={labelEditor.value}
               aria-label="Editar nombre del área"

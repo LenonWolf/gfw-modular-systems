@@ -15,14 +15,15 @@ async function enterLogin() {
  fireEvent.change(screen.getByLabelText("Contraseña",{exact:true}),{target:{value:"existing-password"}});
  fireEvent.click(screen.getByRole("button",{name:"Iniciar sesión"}));
 }
-it("opens the panel only after credentials and session are confirmed",async()=>{
+it("opens the panel after credentials are confirmed without an extra session request",async()=>{
  await enterLogin();await waitFor(()=>expect(mocks.replace).toHaveBeenCalledWith("/panel"));
- expect(mocks.signIn).toHaveBeenCalledWith("credentials",{correoAdmin:"qa@example.com",contraseniaAdmin:"existing-password",redirect:false});expect(mocks.refresh).toHaveBeenCalled();
+ expect(mocks.signIn).toHaveBeenCalledWith("credentials",{correoAdmin:"qa@example.com",contraseniaAdmin:"existing-password",redirect:false});
+ expect(mocks.getSession).not.toHaveBeenCalled();expect(mocks.refresh).not.toHaveBeenCalled();
  expect((screen.getByLabelText("Contraseña",{exact:true}) as HTMLInputElement).value).toBe("");
 });
-it("does not redirect on rejected credentials or an unconfirmed session",async()=>{
+it("does not redirect on rejected credentials",async()=>{
  mocks.signIn.mockResolvedValue({ok:false,error:"CredentialsSignin"});await enterLogin();await screen.findByText(/No pudimos iniciar sesión/);expect(mocks.replace).not.toHaveBeenCalled();cleanup();
- mocks.signIn.mockResolvedValue({ok:true,error:null});mocks.getSession.mockResolvedValue(null);await enterLogin();await screen.findByText(/No pudimos confirmar la sesión/);expect(mocks.replace).not.toHaveBeenCalled();
+ expect(mocks.getSession).not.toHaveBeenCalled();
 });
 it("prevents duplicate requests while the provider is pending",async()=>{
  let finish: (result:{ok:boolean;error:null})=>void=()=>{};mocks.signIn.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));await enterLogin();

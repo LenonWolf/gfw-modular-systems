@@ -16,8 +16,8 @@ import {
   rectIntersectsBounds,
   rotatePoint,
   rotatePoints,
-} from "@/app/mapa/geometry";
-import { snapTranslation, snapVertex } from "@/app/mapa/snapping";
+} from "@/lib/mapas/geometry";
+import { snapTranslation, snapVertex } from "@/lib/mapas/snapping";
 
 const square = [-50, -50, 50, -50, 50, 50, -50, 50];
 
