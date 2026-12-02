@@ -11,7 +11,7 @@ import {
   normalizeMapSize,
   type MapSize,
 } from "@/lib/mapas/size";
-import { api, ApiError, cacheWorkspace, cachedWorkspace, hydrate, saveWorkspace, type CloudMap, type Workspace } from "@/lib/mapas/cloud";
+import { api, ApiError, cacheWorkspace, cachedWorkspace, deleteMap, hydrate, saveWorkspace, type CloudMap, type Workspace } from "@/lib/mapas/cloud";
 import { pointsWithinRect } from "@/lib/mapas/geometry";
 import { failure, messageFor, progress, success, type MessageContext, type UserMessage } from "@/lib/client/user-messages";
 import { StatusMessage } from "@/components/ui/status-message";
@@ -36,7 +36,7 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
   const [loadFailed, setLoadFailed] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [message, setMessage] = useState<UserMessage>(progress("Preparando el editor…"));
-  const [confirming, setConfirming] = useState<"new" | "load" | null>(null);
+  const [confirming, setConfirming] = useState<"new" | "load" | "delete" | null>(null);
   const lastRun = useRef<{ operation: () => Promise<void>; context: MessageContext; pending: string } | null>(null);
   const [customMode, setCustomMode] = useState(!findMapSizePreset(size.width, size.height));
   const [customDraft, setCustomDraft] = useState<{ width: string; height: string } | null>(null);
@@ -208,6 +208,21 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     if (!workspace) return;
     apply({ owner: workspace.owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] }); setChoice(""); setMessage(success("Mapa nuevo, todavía sin guardar."));
   };
+  const deleteSelectedMap = async () => {
+    if (!workspace || !choice) return;
+    const removing = choice;
+    await deleteMap(removing);
+    setMaps((current) => current.filter((map) => map.idMapa !== removing));
+    if (workspace.id === removing) {
+      apply({ owner: workspace.owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] });
+      setMessage(success("Mapa eliminado. Se creó un mapa nuevo sin guardar."));
+    } else {
+      setMessage(success("Mapa eliminado correctamente."));
+    }
+    setChoice("");
+    const listUpdated = await refreshMaps();
+    if (!listUpdated) setMessage(success("Mapa eliminado. No se pudo actualizar la lista de mapas guardados; recarga la página para verla."));
+  };
   return <section aria-label="Guardar y cargar mapas" className="map-controls">
     <label>Nombre del mapa <input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} /></label>
     <button type="button" disabled={!workspace || busy} onClick={() => void run(saveMap, "map-save", "Guardando el mapa…")} title="Save (Ctrl+S) · Guardar mapa" aria-keyshortcuts="Control+S Meta+S">Guardar mapa</button>
@@ -236,6 +251,7 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     <button type="button" disabled={!workspace || busy} onClick={() => setConfirming("new")}>Nuevo mapa</button>
     <label>Mapas guardados <select aria-label="Mapas guardados" value={choice} onChange={(e) => setChoice(e.target.value)}><option value="">Seleccionar…</option>{maps.map((map) => <option key={map.idMapa} value={map.idMapa}>{map.nombre}</option>)}</select></label>
     <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("load")}>Cargar</button>
+    <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("delete")}>Eliminar</button>
     <StatusMessage message={message} className="map-feedback">
       {loadFailed && <button type="button" className="map-feedback-action" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</button>}
       {!loadFailed && message.tone === "error" && message.action === "retry" && <button type="button" className="map-feedback-action" disabled={busy} onClick={retry}>Reintentar</button>}
@@ -245,5 +261,7 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
       confirmLabel="Crear mapa nuevo" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); startNewMap(); }} />
     <ConfirmDialog open={confirming === "load"} title="¿Abrir el mapa guardado?" description="Se abrirá la versión guardada del mapa elegido y se descartará el borrador actual."
       confirmLabel="Abrir mapa" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); void run(loadMap, "map-load", "Abriendo el mapa…"); }} />
+    <ConfirmDialog open={confirming === "delete"} title="¿Eliminar el mapa guardado?" description="Se eliminará permanentemente este mapa con sus figuras, áreas e imágenes. Si es el mapa abierto, se empezará uno nuevo sin guardar. Esta acción no se puede deshacer."
+      confirmLabel="Eliminar mapa" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); void run(deleteSelectedMap, "map-delete", "Eliminando el mapa…"); }} />
   </section>;
 }

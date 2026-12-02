@@ -408,6 +408,7 @@ function DoorGlyph({
 
 export default function Mapa({ owner }: { owner: string }) {
 const [Atajosvisible, setAtajosvisible] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   const stageRef = useRef<Konva.Stage>(null);
   const saveRef = useRef<() => void>(() => {});

@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ account: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), update: vi.fn(), transaction: vi.fn(), bitacora: vi.fn() }));
+const mocks = vi.hoisted(() => ({ account: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), update: vi.fn(), remove: vi.fn(), transaction: vi.fn(), bitacora: vi.fn(), logoDelete: vi.fn() }));
 
 vi.mock("@/lib/server/session", () => ({ authorizedAccount: mocks.account }));
 vi.mock("@/lib/prisma", () => ({ default: { mapa: { findFirst: mocks.findFirst, create: mocks.create }, $transaction: mocks.transaction } }));
 vi.mock("@/lib/audit", () => ({ registrarBitacora: mocks.bitacora }));
+vi.mock("@/lib/server/logo", () => ({ deleteLogo: mocks.logoDelete }));
 
-import { crearMapa, obtenerMapa, actualizarMapa, mapaResponse } from "@/lib/server/mapas";
+import { crearMapa, obtenerMapa, actualizarMapa, eliminarMapa, mapaResponse } from "@/lib/server/mapas";
 import { mapaSchema } from "@/lib/validation/mapas";
 const id = "baee1f04-46db-4b96-8709-7140acd98a24";
 const input = { nombre: "Planta", figuras: [{ tipo: "LINEA", vertices: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }] };
 function request(value: unknown, origin = "http://localhost:3000") {
   return new Request("http://localhost:3000/api/mapas", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(value) });
+}
+function deleteRequest(origin = "http://localhost:3000") {
+  return new Request(`http://localhost:3000/api/mapas/${id}`, { method: "DELETE", headers: { origin } });
 }
 
 beforeEach(() => {
@@ -19,7 +23,9 @@ beforeEach(() => {
   mocks.account.mockResolvedValue({ idAdmin: "admin-sesion", empresa: { idEmp: "empresa-sesion" } });
   mocks.create.mockResolvedValue({ idMapa: id, nombre: "Planta", figuras: [] });
   mocks.update.mockResolvedValue({ idMapa: id, nombre: "Planta", version: 3, figuras: [] });
-  mocks.transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn({ mapa: { findFirst: mocks.findFirst, create: mocks.create, updateMany: mocks.updateMany, update: mocks.update }, figura: { deleteMany: mocks.deleteMany } }));
+  mocks.remove.mockResolvedValue({ idMapa: id });
+  mocks.logoDelete.mockResolvedValue(undefined);
+  mocks.transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn({ mapa: { findFirst: mocks.findFirst, create: mocks.create, updateMany: mocks.updateMany, update: mocks.update, delete: mocks.remove }, figura: { deleteMany: mocks.deleteMany } }));
 });
 
 describe("backend de mapas", () => {
@@ -125,5 +131,45 @@ describe("backend de mapas", () => {
     mocks.update.mockResolvedValue({ idMapa: id, nombre: "Planta", version: 3, figuras: [{ area: { nombre: "Caja" } }] });
     await actualizarMapa(request({ ...input, version: 2 }), id);
     expect(mocks.bitacora.mock.calls[0][0].detalle).toMatchObject({ nombreAnterior: "Planta vieja", areasAgregadas: ["Caja"], areasEliminadas: ["Recepción"] });
+  });
+
+  it("elimina el mapa de la empresa y limpia las imágenes en storage", async () => {
+    mocks.findFirst.mockResolvedValue({
+      idMapa: id,
+      nombre: "Planta",
+      imagenMapa: "empresa-sesion/fondo.webp",
+      figuras: [{ area: { nombre: "Recepción", imagen: "empresa-sesion/area.webp" } }, { area: null }],
+    });
+    await eliminarMapa(deleteRequest(), id);
+    expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ idMapa: id, idEmp: "empresa-sesion" });
+    expect(mocks.remove).toHaveBeenCalledWith({ where: { idMapa: id } });
+    expect(mocks.logoDelete).toHaveBeenCalledWith("empresa-sesion/fondo.webp");
+    expect(mocks.logoDelete).toHaveBeenCalledWith("empresa-sesion/area.webp");
+    expect(mocks.bitacora).toHaveBeenCalledWith(
+      expect.objectContaining({ accion: "MAPA_ELIMINADO", entidad: "Mapa", detalle: expect.objectContaining({ idMapa: id, nombre: "Planta" }) }),
+      expect.anything(),
+    );
+  });
+
+  it("no elimina mapas de otra empresa y lo audita como fallo", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+    await expect(eliminarMapa(deleteRequest(), id)).rejects.toMatchObject({ status: 404 });
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.logoDelete).not.toHaveBeenCalled();
+    expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ accion: "MAPA_ELIMINACION_FALLIDA", detalle: expect.objectContaining({ status: 404 }) }));
+  });
+
+  it("rechaza el borrado desde un origen externo", async () => {
+    await expect(eliminarMapa(deleteRequest("https://externo.test"), id)).rejects.toMatchObject({ status: 403 });
+    expect(mocks.findFirst).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(mocks.bitacora).toHaveBeenCalledWith(expect.objectContaining({ accion: "MAPA_ELIMINACION_FALLIDA", detalle: expect.objectContaining({ status: 403 }) }));
+  });
+
+  it("no bloquea el borrado si falla la limpieza de imágenes", async () => {
+    mocks.findFirst.mockResolvedValue({ idMapa: id, nombre: "Planta", imagenMapa: "empresa-sesion/fondo.webp", figuras: [] });
+    mocks.logoDelete.mockRejectedValue(new Error("storage caído"));
+    await expect(eliminarMapa(deleteRequest(), id)).resolves.toEqual({ ok: true, idMapa: id });
+    expect(mocks.remove).toHaveBeenCalled();
   });
 });
