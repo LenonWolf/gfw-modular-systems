@@ -119,6 +119,14 @@ export function filterModules(modules: PanelModule[], query: string, status: str
 export function filterEvents(events: PanelEvent[], query: string, action: string) {
   return events.filter((item) => item.entity.toLocaleLowerCase("es-MX").includes(query.trim().toLocaleLowerCase("es-MX")) && (action === "Todas" || item.action === action));
 }
-export function eventDate(timestamp: string) {
-  return new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(timestamp)) + " UTC";
+export function eventDate(timestamp: string, timeZone = "UTC") {
+  const fecha = new Date(timestamp);
+  const texto = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone }).format(fecha);
+  return `${texto} ${zonaCorta(fecha, timeZone)}`;
+}
+
+// "UTC", "GMT-6", etc. (dateStyle no se puede combinar con timeZoneName)
+export function zonaCorta(fecha: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("es-MX", { timeZone, timeZoneName: "short" })
+    .formatToParts(fecha).find((p) => p.type === "timeZoneName")?.value ?? timeZone;
 }

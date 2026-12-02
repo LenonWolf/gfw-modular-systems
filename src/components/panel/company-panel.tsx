@@ -48,9 +48,24 @@ function SidebarFooter({ company, sessionAction }: { company: string; sessionAct
   </div>;
 }
 
+// zona del navegador; en el servidor (y al hidratar) se usa UTC para que no haya mismatch
+const sinSuscripcion = () => () => {};
+function useZonaHoraria() {
+  return useSyncExternalStore(
+    sinSuscripcion,
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    () => "UTC",
+  );
+}
+
 function EventList({ items }: { items: PanelEvent[] }) {
+  const zona = useZonaHoraria();
   return items.length ? <ol className="divide-y divide-forest/25">{items.map((event) => <li key={event.id} className="grid gap-2 py-4 sm:grid-cols-[1fr_auto]">
-    <div className="min-w-0"><p className="break-words text-sm font-semibold">{event.entity}</p><p className="mt-1 break-words text-xs leading-6">{event.action} · {event.actor}</p></div><time dateTime={event.timestamp} className="text-xs leading-6 sm:text-right">{eventDate(event.timestamp)}</time>
+    <div className="min-w-0">
+      <p className="break-words text-sm font-semibold">{event.entity}</p>
+      <p className="mt-1 break-words text-xs leading-6">{event.action} · {event.actor}</p>
+    </div>
+    <time dateTime={event.timestamp} className="text-xs leading-6 sm:text-right">{eventDate(event.timestamp, zona)}</time>
   </li>)}</ol> : <Empty>No hay actividad para esta consulta.</Empty>;
 }
 
@@ -150,7 +165,12 @@ function PanelContent({ identity, resources, preview, sessionAction, companyLogo
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"><div className="grid gap-3">{modules.map((item) => <button type="button" key={item.id} aria-pressed={moduleId === item.id} onClick={() => setModuleId(item.id)} className={`${card} text-left transition-colors hover:bg-mint motion-reduce:transition-none ${moduleId === item.id ? "border-forest bg-mint" : ""}`}><span className="mb-3 inline-flex items-center gap-2 rounded-full border border-forest px-3 py-1 text-xs"><Icon name={item.status === "Publicado" ? "check" : "layers"} />{item.status}{preview ? " · Ejemplo" : ""}</span><h2 className="break-words text-lg font-medium">{item.title}</h2>{moduleId === item.id && <span className="mt-2 block text-xs font-semibold">Seleccionado</span>}<p className="mt-2 text-xs leading-6">{resources.areas.find((area) => area.id === item.areaId)?.name ?? "Área no disponible"}</p></button>)}{!modules.length && <Empty>No encontramos módulos con esos filtros. Usa Limpiar filtros para volver a verlos.</Empty>}</div><section className={card} aria-label="Detalle del módulo" aria-live="polite">{selectedModule ? <><p className={small}>{preview ? "Contenido de ejemplo" : "Contenido"}</p><h2 className="mt-3 break-words text-xl font-medium">{selectedModule.title}</h2><p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7">{selectedModule.content}</p></> : <><Icon name="layers" /><h2 className="mt-4 text-lg font-medium">Información con propósito</h2><p className="mt-3 text-sm leading-7">Abre un módulo para consultar su contenido. Esta vista es de solo lectura.</p></>}</section></div>
           </div>}
           {section === "activity" && !resources.events && <Unavailable title="Bitácora aún no disponible">Aquí podrás consultar quién creó, actualizó o consultó tus mapas y módulos, con fecha y hora. Esta sección se habilitará en una próxima versión.</Unavailable>}
-          {section === "activity" && resources.events && <div className="grid gap-6"><div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,220px)_auto]"><label className="text-sm font-medium">Buscar entidad<input className={field} type="search" value={eventQuery} onChange={(event) => setEventQuery(event.target.value)} placeholder="Mapa o módulo" /></label><label className="text-sm font-medium">Acción<select className={field} value={eventAction} onChange={(event) => setEventAction(event.target.value)}>{["Todas", "Creación", "Actualización", "Acceso", "Seguridad", "Consulta"].map((action) => <option key={action}>{action}</option>)}</select></label><button type="button" className={control} onClick={() => { setEventQuery(""); setEventAction("Todas"); }}>Limpiar filtros</button></div><section className={card}><h2 className="text-lg font-medium">{preview ? "Historial de ejemplo" : "Historial"}</h2><p className="mt-2 text-xs leading-6">Solo lectura · Horarios en UTC{preview ? " · Estos eventos no representan acciones de tu cuenta." : ""}</p><EventList items={events} /></section></div>}
+          {section === "activity" && resources.events && <div className="grid gap-6"><div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,220px)_auto]"><label className="text-sm font-medium">Buscar entidad<input className={field} type="search" value={eventQuery} onChange={(event) => setEventQuery(event.target.value)} placeholder="Mapa o módulo" /></label><label className="text-sm font-medium">Acción<select className={field} value={eventAction} onChange={(event) => setEventAction(event.target.value)}>{["Todas", "Creación", "Actualización", "Acceso", "Seguridad", "Consulta"].map((action) => <option key={action}>{action}</option>)}</select></label><button type="button" className={control} onClick={() => { setEventQuery(""); setEventAction("Todas"); }}>Limpiar filtros</button></div><section className={card}><h2 className="text-lg font-medium">{preview ? "Historial de ejemplo" : "Historial"}</h2>
+          <p className="mt-2 text-xs leading-6">
+            Solo lectura · Horarios en tu zona horaria
+            {preview ? " · Estos eventos no representan acciones de tu cuenta." : ""}
+          </p>
+          <EventList items={events} /></section></div>}
           {section === "account" && <div className="grid gap-6"><div className="grid items-start gap-6 xl:grid-cols-2"><section className={card}><p className={small}>{preview ? "Empresa ficticia" : "Empresa de tu sesión"}</p><div className="mt-6 flex flex-wrap items-center gap-4">{companyLogo}<h2 className="min-w-0 flex-1 basis-44 break-words text-2xl font-medium">{identity.company}</h2></div><p className="mt-6 flex items-start gap-2 break-words text-sm leading-7"><Icon name="pin" />{identity.location}</p></section><section className={card}><p className={small}>{preview ? "Cuenta ficticia" : "Cuenta de tu sesión"}</p><h2 className="mt-3 text-xl font-medium">Datos del administrador</h2><dl className="mt-6 grid gap-5">{[["Nombre", identity.name], ["Correo", identity.email], ["Rol", identity.role]].map(([label, value]) => <div key={label}><dt className="text-xs">{label}</dt><dd className="mt-2 break-all text-sm font-medium leading-6">{value}</dd></div>)}</dl><p className="mt-6 border-t border-forest/30 pt-4 text-xs leading-6">Vista de consulta. La edición de los datos de la empresa y la cuenta aún no está disponible.</p></section></div><AdminCrudSection preview={preview} currentEmail={identity.email} currentRole={identity.roleCode} canManageInitial={canManageAdmins} /></div>}
         </motion.div>
         <footer className="mt-8 flex flex-wrap justify-between gap-3 border-t border-forest/30 pt-5 text-xs leading-6"><span>SCRE · Sistema modular</span><span>{preview ? "Consulta de recursos de ejemplo" : "Seguridad por diseño."}</span></footer>
