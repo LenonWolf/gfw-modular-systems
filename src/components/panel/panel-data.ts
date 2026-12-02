@@ -41,7 +41,7 @@ export type PanelModule = {
 };
 export type PanelEvent = {
   id: string; actor: string;
-  action: "Creación" | "Actualización" | "Consulta" | "Acceso" | "Seguridad" | "Otro";
+  action: "Creación" | "Actualización" | "Eliminación" | "Consulta" | "Acceso" | "Seguridad" | "Otro";
   entity: string; timestamp: string;
 };
 export type PanelAdmin = {

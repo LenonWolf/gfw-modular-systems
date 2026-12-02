@@ -39,6 +39,7 @@ import {
   FaTrash,
   FaSheetPlastic,
 } from "react-icons/fa6";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ROTATE_HANDLE_OFFSET,
   ROTATION_STEP,
@@ -407,6 +408,7 @@ function DoorGlyph({
 
 export default function Mapa({ owner }: { owner: string }) {
 const [Atajosvisible, setAtajosvisible] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   const stageRef = useRef<Konva.Stage>(null);
   const saveRef = useRef<() => void>(() => {});
@@ -2330,21 +2332,30 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       </button>
       
 
-            {Atajosvisible && (
-        <div className="fixed right-4 top-16 z-10 w-72 max-h-[45vh] overflow-y-auto scrollbar-scre rounded-xl border border-forest bg-sage/95 p-4 text-deep shadow-xl backdrop-blur-md">
-          <h3 className="mb-3 border-b border-forest/30 pb-2 text-base font-bold">
-            Documentación
-          </h3>
+      <AnimatePresence initial={false}>
+        {Atajosvisible && (
+          <motion.div
+            key="atajos-panel"
+            initial={reducedMotion ? false : { opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
+            className="fixed right-4 top-16 z-10 w-72 max-h-[45vh] overflow-y-auto scrollbar-scre rounded-xl border border-forest bg-sage/95 p-4 text-deep shadow-xl backdrop-blur-md"
+          >
+            <h3 className="mb-3 border-b border-forest/30 pb-2 text-base font-bold">
+              Documentación
+            </h3>
 
-          <h4 className="mb-2 text-sm font-semibold">
-            Atajos de teclado
-          </h4>
+            <h4 className="mb-2 text-sm font-semibold">
+              Atajos de teclado
+            </h4>
 
-          <p className="whitespace-pre-line text-sm leading-relaxed text-deep/80">
-            {Atajos}
-          </p>
-        </div>
-)}
+            <p className="whitespace-pre-line text-sm leading-relaxed text-deep/80">
+              {Atajos}
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
         <div className="relative flex max-w-full flex-col overflow-auto">
     

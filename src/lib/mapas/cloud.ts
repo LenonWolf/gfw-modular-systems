@@ -77,3 +77,6 @@ export async function saveWorkspace(workspace: Workspace): Promise<Workspace> {
   const map = await api<CloudMap>(workspace.id ? `/api/mapas/${workspace.id}` : "/api/mapas", { method: workspace.id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: workspace.nombre, imagenMapa: workspace.imagenMapa ?? null, ancho: workspace.ancho, alto: workspace.alto, figuras, ...(workspace.id ? { version: workspace.version } : {}) }) });
   const saved = hydrate(map, workspace.owner); cacheWorkspace(saved); return saved;
 }
+export async function deleteMap(id: string): Promise<void> {
+  await api<{ ok: true; idMapa: string }>(`/api/mapas/${id}`, { method: "DELETE" });
+}

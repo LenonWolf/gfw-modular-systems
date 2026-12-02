@@ -26,6 +26,18 @@ it("traduce las acciones y agrega el nombre del recurso", async () => {
   expect(eventos[1]).toMatchObject({ action: "Acceso", entity: "Inicio de sesión" });
 });
 
+it("traduce el borrado de mapas como eliminación", async () => {
+  mocks.findMany.mockResolvedValue([
+    { idBit: "b3", accionBit: "MAPA_ELIMINADO", fechaBit: new Date("2026-11-16T11:00:00Z"), historialBit: JSON.stringify({ idMapa: "m1", nombre: "Planta baja" }), administrador: { nombreAdmin: "Regina" } },
+    { idBit: "b4", accionBit: "MAPA_ELIMINACION_FALLIDA", fechaBit: new Date("2026-11-16T10:30:00Z"), historialBit: JSON.stringify({ idMapa: "m2", status: 404 }), administrador: { nombreAdmin: "Regina" } },
+  ]);
+  const eventos = await eventosDelPanel("empresa-sesion");
+  expect(eventos.map(({ action, entity }) => ({ action, entity }))).toEqual([
+    { action: "Eliminación", entity: "Mapa: Planta baja" },
+    { action: "Seguridad", entity: "Intento fallido de eliminar mapa" },
+  ]);
+});
+
 it("traduce los eventos de revalidación de sesión", async () => {
   const acciones = [
     "REVALIDACION_OK",

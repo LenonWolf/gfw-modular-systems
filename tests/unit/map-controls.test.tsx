@@ -5,11 +5,12 @@ import MapControls from "@/components/map/map-controls";
 import { ApiError } from "@/lib/mapas/cloud";
 import { DEFAULT_MAP_SIZE } from "@/lib/mapas/size";
 import type { Shape } from "@/lib/mapas/types";
-const mock = vi.hoisted(() => ({ api: vi.fn(), save: vi.fn(), hydrate: vi.fn(), cache: vi.fn(), cached: vi.fn() }));
+const mock = vi.hoisted(() => ({ api: vi.fn(), save: vi.fn(), hydrate: vi.fn(), cache: vi.fn(), cached: vi.fn(), remove: vi.fn() }));
 vi.mock("@/lib/mapas/cloud", () => ({
   api: mock.api,
   saveWorkspace: mock.save,
   hydrate: mock.hydrate,
+  deleteMap: mock.remove,
   cacheWorkspace: mock.cache,
   cachedWorkspace: mock.cached,
   ApiError: class ApiError extends Error {
@@ -158,4 +159,42 @@ it("pide confirmación accesible antes de crear un mapa nuevo", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Crear mapa nuevo" }));
   expect(replace).toHaveBeenCalledWith([]);
   expect(screen.getByRole("status").textContent).toBe("Mapa nuevo, todavía sin guardar.");
+});
+
+it("solo permite eliminar cuando hay un mapa guardado seleccionado", async () => {
+  renderControls();
+  await screen.findByText(/Listo\. Pulsa/);
+  expect((screen.getByRole("button", { name: "Eliminar" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("elimina un mapa guardado tras confirmar y refresca la lista", async () => {
+  mock.api.mockResolvedValueOnce([{ idMapa: "mapa-1", nombre: "Planta" }]).mockResolvedValue([]);
+  mock.remove.mockResolvedValue(undefined);
+  renderControls();
+  await screen.findByText(/Listo\. Pulsa/);
+  fireEvent.change(screen.getByLabelText("Mapas guardados"), { target: { value: "mapa-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+  expect(screen.getByRole("dialog", { name: "¿Eliminar el mapa guardado?" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar mapa" }));
+  await waitFor(() => expect(mock.remove).toHaveBeenCalledWith("mapa-1"));
+  await screen.findByText("Mapa eliminado correctamente.");
+  expect(mock.api).toHaveBeenCalledWith("/api/mapas");
+  expect((screen.getByLabelText("Mapas guardados") as HTMLSelectElement).value).toBe("");
+});
+
+it("reinicia el editor si se elimina el mapa abierto", async () => {
+  mock.cached.mockReturnValue({ ...workspace, id: "mapa-1", version: 1, nombre: "Planta" });
+  mock.api.mockResolvedValueOnce([{ idMapa: "mapa-1", nombre: "Planta" }]).mockResolvedValue([]);
+  mock.remove.mockResolvedValue(undefined);
+  const replace = vi.fn();
+  render(<MapControls owner="empresa" shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
+  await screen.findByText(/Listo\. Pulsa/);
+  replace.mockClear();
+  fireEvent.change(screen.getByLabelText("Mapas guardados"), { target: { value: "mapa-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar mapa" }));
+  await screen.findByText(/Se creó un mapa nuevo sin guardar/);
+  expect(mock.remove).toHaveBeenCalledWith("mapa-1");
+  expect(replace).toHaveBeenCalledWith([]);
+  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Mi mapa");
 });
