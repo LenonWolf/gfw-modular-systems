@@ -73,6 +73,9 @@ test("navigation, real request contracts and no web storage persistence", async 
   await page.locator("#correoAdmin").fill("demo@example.com");
   await page.locator("#contraseniaAdmin").fill("x");
   await page.getByRole("button",{name:"Mostrar contraseña",exact:true}).click();
+  await expect(page.locator("#contraseniaAdmin")).toHaveAttribute("type","password");
+  await expect(page.getByText(/nadie esté viendo tu pantalla/)).toBeVisible();
+  await page.getByRole("button",{name:"Confirmar mostrar contraseña",exact:true}).click();
   await expect(page.locator("#contraseniaAdmin")).toHaveAttribute("type","text");
   await page.getByRole("button",{name:"Iniciar sesión"}).click();
   await expect(page.locator("main").getByRole("alert")).toContainText("No pudimos iniciar sesión");

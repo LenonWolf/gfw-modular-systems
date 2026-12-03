@@ -81,6 +81,24 @@ export function Field({
   describedBy?: string;
 }) {
   const [visible, setVisible] = useState(false);
+  // mostrar la contraseña pide dos pasos: el primero avisa que nadie esté mirando la pantalla
+  const [confirmingReveal, setConfirmingReveal] = useState(false);
+  useEffect(() => {
+    if (!confirmingReveal) return;
+    const timer = setTimeout(() => setConfirmingReveal(false), 8000);
+    return () => clearTimeout(timer);
+  }, [confirmingReveal]);
+  function toggleVisibility() {
+    if (visible) {
+      setVisible(false);
+    } else if (confirmingReveal) {
+      setConfirmingReveal(false);
+      setVisible(true);
+    } else {
+      setConfirmingReveal(true);
+    }
+  }
+  const revealWarningId = `${id}-reveal-warning`;
   const props = {
     id,
     value,
@@ -113,16 +131,24 @@ export function Field({
         )}
         {type === "password" && (
           <button
-            className="password-toggle absolute right-0 top-0 min-h-11 min-w-16 bg-transparent text-xs text-deep underline underline-offset-4"
+            className="password-toggle absolute right-0 top-0 min-h-11 min-w-16 bg-transparent px-1 text-xs text-deep underline underline-offset-4"
             type="button"
-            aria-label={`${visible ? "Ocultar" : "Mostrar"} ${labels[id].toLowerCase()}`}
+            aria-label={`${visible ? "Ocultar" : confirmingReveal ? "Confirmar mostrar" : "Mostrar"} ${labels[id].toLowerCase()}`}
             aria-pressed={visible}
-            onClick={() => setVisible(!visible)}
+            aria-describedby={confirmingReveal ? revealWarningId : undefined}
+            onClick={toggleVisibility}
+            onBlur={() => setConfirmingReveal(false)}
           >
-            {visible ? "Ocultar" : "Mostrar"}
+            {visible ? "Ocultar" : confirmingReveal ? "Confirmar" : "Mostrar"}
           </button>
         )}
       </div>
+      {type === "password" && confirmingReveal && (
+        <p className="reveal-warning" id={revealWarningId} role="status">
+          <Icon name="alert" />
+          <span>Asegúrate de que nadie esté viendo tu pantalla. Pulsa «Confirmar» para mostrar la contraseña.</span>
+        </p>
+      )}
       {hint && (
         <p className="field-hint" id={`${id}-hint`}>
           {hint}
