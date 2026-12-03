@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Field } from "@/components/onboarding/forms";
 import { PasswordStrength } from "@/components/onboarding/password-strength";
 import { Icon } from "@/components/onboarding/visuals";
 import { activarCuentaSchema } from "@/lib/contracts/invitacion";
@@ -16,12 +17,10 @@ type Verificacion = {
 
 type Estado = "loading" | "ready" | "invalid" | "error";
 
-const field =
-  "mt-2 min-h-11 w-full rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep";
-
 export function ActivarCuentaForm({ token }: { token: string }) {
   const router = useRouter();
-  const [estado, setEstado] = useState<Estado>(token ? "loading" : "invalid");
+  const [activationToken] = useState(token);
+  const [estado, setEstado] = useState<Estado>(activationToken ? "loading" : "invalid");
   const [verificacion, setVerificacion] = useState<Verificacion | null>(null);
   const [errorVerificacion, setErrorVerificacion] = useState("");
   const [nuevaContrasenia, setNuevaContrasenia] = useState("");
@@ -30,11 +29,17 @@ export function ActivarCuentaForm({ token }: { token: string }) {
   const [errorEnvio, setErrorEnvio] = useState("");
   const [enviando, setEnviando] = useState(false);
 
+  useEffect(() => {
+    if (activationToken) {
+      window.history.replaceState(null, "", "/activar-cuenta");
+    }
+  }, [activationToken]);
+
   const verificar = useCallback(async () => {
-    if (!token) return;
+    if (!activationToken) return;
     try {
       const response = await fetch(
-        `/api/auth/activar-cuenta?token=${encodeURIComponent(token)}`,
+        `/api/auth/activar-cuenta?token=${encodeURIComponent(activationToken)}`,
         { cache: "no-store", headers: { Accept: "application/json" } },
       );
       const payload = await response.json().catch(() => ({}));
@@ -65,10 +70,10 @@ export function ActivarCuentaForm({ token }: { token: string }) {
       );
       setEstado("error");
     }
-  }, [token]);
+  }, [activationToken]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!activationToken) return;
     let active = true;
     const timer = window.setTimeout(() => {
       if (active) void verificar();
@@ -77,7 +82,7 @@ export function ActivarCuentaForm({ token }: { token: string }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [token, verificar]);
+  }, [activationToken, verificar]);
 
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -85,7 +90,7 @@ export function ActivarCuentaForm({ token }: { token: string }) {
     setErrorEnvio("");
 
     const result = activarCuentaSchema.safeParse({
-      token,
+      token: activationToken,
       nuevaContrasenia,
       confirmarContrasenia,
     });
@@ -197,52 +202,31 @@ export function ActivarCuentaForm({ token }: { token: string }) {
           )}
 
           <div>
-            <label htmlFor="nuevaContrasenia" className="block text-sm font-medium">
-              Nueva contraseña
-            </label>
-            <input
+            <Field
               id="nuevaContrasenia"
               type="password"
-              autoComplete="new-password"
               value={nuevaContrasenia}
-              onChange={(event) => setNuevaContrasenia(event.target.value)}
-              aria-invalid={Boolean(errores.nuevaContrasenia)}
-              aria-describedby={
-                errores.nuevaContrasenia
-                  ? "nuevaContrasenia-error password-strength"
-                  : "password-strength"
-              }
-              className={field}
+              onChange={setNuevaContrasenia}
+              onBlur={() => {}}
+              error={errores.nuevaContrasenia}
+              autoComplete="new-password"
+              describedBy="password-strength"
+              disabled={enviando}
             />
-            {errores.nuevaContrasenia && (
-              <p id="nuevaContrasenia-error" className="field-error" role="alert">
-                {errores.nuevaContrasenia}
-              </p>
-            )}
             <PasswordStrength value={nuevaContrasenia} />
           </div>
 
           <div>
-            <label htmlFor="confirmarContrasenia" className="block text-sm font-medium">
-              Confirmar contraseña
-            </label>
-            <input
+            <Field
               id="confirmarContrasenia"
               type="password"
-              autoComplete="new-password"
               value={confirmarContrasenia}
-              onChange={(event) => setConfirmarContrasenia(event.target.value)}
-              aria-invalid={Boolean(errores.confirmarContrasenia)}
-              aria-describedby={
-                errores.confirmarContrasenia ? "confirmarContrasenia-error" : undefined
-              }
-              className={field}
+              onChange={setConfirmarContrasenia}
+              onBlur={() => {}}
+              error={errores.confirmarContrasenia}
+              autoComplete="new-password"
+              disabled={enviando}
             />
-            {errores.confirmarContrasenia && (
-              <p id="confirmarContrasenia-error" className="field-error" role="alert">
-                {errores.confirmarContrasenia}
-              </p>
-            )}
           </div>
 
           <button type="submit" className="button submit-button" disabled={enviando}>
