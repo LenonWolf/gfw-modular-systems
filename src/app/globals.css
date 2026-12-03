@@ -762,6 +762,26 @@ button:disabled {
   line-height: 1.5;
   margin: 4px 0 0;
 }
+/* aviso antes de mostrar una contraseña: deep sobre mint (10.79:1) */
+.reveal-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--forest);
+  border-radius: 6px;
+  background: var(--mint);
+  color: var(--deep);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.reveal-warning .icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
 .field-error {
   display: flex;
   align-items: flex-start;
