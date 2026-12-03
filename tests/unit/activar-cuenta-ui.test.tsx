@@ -39,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
 });
 
@@ -53,10 +54,13 @@ it("verifica la invitación, activa la cuenta y redirige al inicio de sesión", 
     )
     .mockImplementationOnce(() => respuesta(200, { ok: true }));
 
+  window.history.replaceState(null, "", "/activar-cuenta?token=token-invitacion");
   render(<ActivarCuentaForm token="token-invitacion" />);
 
   expect(await screen.findByText(/Hola Valeria Operación/)).toBeTruthy();
   expect(screen.getByText(/Empresa Demo/)).toBeTruthy();
+  expect(window.location.pathname).toBe("/activar-cuenta");
+  expect(window.location.search).toBe("");
   fireEvent.change(screen.getByLabelText("Nueva contraseña"), {
     target: { value: "GfwAccesoSeguro2026!" },
   });
@@ -100,4 +104,37 @@ it("no consulta el servidor si falta el token", async () => {
     await screen.findByText(/Esta invitación no es válida, ya venció o ya fue utilizada/),
   ).toBeTruthy();
   expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
+it("pide confirmación antes de revelar ambas contraseñas", async () => {
+  mocks.fetch.mockImplementationOnce(() =>
+    respuesta(200, {
+      valido: true,
+      nombreAdmin: "Valeria Operación",
+      empresa: "Empresa Demo",
+    }),
+  );
+  render(<ActivarCuentaForm token="token-invitacion" />);
+
+  await screen.findByText(/Hola Valeria Operación/);
+
+  const nueva = screen.getByLabelText("Nueva contraseña") as HTMLInputElement;
+  expect(nueva.type).toBe("password");
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar nueva contraseña" }));
+  expect(nueva.type).toBe("password");
+  expect(
+    screen.getByRole("button", { name: "Confirmar mostrar nueva contraseña" }),
+  ).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toMatch(/nadie esté viendo tu pantalla/);
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar mostrar nueva contraseña" }));
+  expect(nueva.type).toBe("text");
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar nueva contraseña" }));
+  expect(nueva.type).toBe("password");
+
+  const confirmar = screen.getByLabelText("Confirmar contraseña") as HTMLInputElement;
+  expect(confirmar.type).toBe("password");
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar confirmar contraseña" }));
+  expect(confirmar.type).toBe("password");
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar mostrar confirmar contraseña" }));
+  expect(confirmar.type).toBe("text");
 });
