@@ -32,3 +32,8 @@ Este repositorio opera bajo una estricta Política de Desarrollo Seguro. Todos l
    ```bash
    git clone [https://github.com/LenonWolf/gfw-modular-systems.git](https://github.com/LenonWolf/gfw-modular-systems.git)
    cd gfw-modular-systems
+   ```
+
+## PWA y accesibilidad
+
+Consulta la [guía de PWA y verificación de accesibilidad](docs/pwa-and-accessibility.md) para conocer la estrategia offline, instalación, actualizaciones y lista de comprobación.
