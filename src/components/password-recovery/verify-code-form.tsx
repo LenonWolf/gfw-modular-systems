@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
@@ -23,7 +27,11 @@ import {
   InputOTPSlot,
 } from "@/components/ui/input-otp";
 import { useHydrated } from "@/components/onboarding/forms";
-import { CODIGO_LONGITUD, COOLDOWN_REENVIO_SEGUNDOS } from "@/lib/contracts/password-recovery";
+import {
+  codigoSchema,
+  CODIGO_LONGITUD,
+  COOLDOWN_REENVIO_SEGUNDOS,
+} from "@/lib/contracts/password-recovery";
 import { enviarCodigo, solicitarCodigo, RecoveryFailure } from "@/lib/client/password-recovery";
 import { SOPORTE_CORREO, SOPORTE_NOTA } from "@/lib/site-info";
 
@@ -37,19 +45,30 @@ const formatoTiempo = (segundos: number) =>
 export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
   const hydrated = useHydrated();
   const router = useRouter();
-  const [codigo, setCodigo] = useState("");
-  const [error, setError] = useState("");
+  const form = useForm<z.infer<typeof codigoSchema>>({
+    resolver: zodResolver(codigoSchema),
+    defaultValues: { codigo: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const {
+    clearErrors,
+    control,
+    formState,
+    handleSubmit,
+    reset,
+    setError,
+    setValue,
+  } = form;
+  const codigo = useWatch({ control, name: "codigo" }) ?? "";
   const [agotado, setAgotado] = useState(false);
   const [reiniciar, setReiniciar] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [reenviando, setReenviando] = useState(false);
   // el codigo acaba de enviarse al llegar a esta pantalla, por eso la espera empieza completa
   const [espera, setEspera] = useState(COOLDOWN_REENVIO_SEGUNDOS);
   const [reenviado, setReenviado] = useState(false);
   const [soporte, setSoporte] = useState(false);
   const botonSoporte = useRef<HTMLButtonElement>(null);
   const botonReenviar = useRef<HTMLButtonElement>(null);
-  const pendiente = useRef(false);
 
   useEffect(() => {
     if (!soporte) return;
@@ -79,52 +98,76 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
       ? `Si el correo está registrado, enviamos un código nuevo. Podrás reenviar de nuevo en ${COOLDOWN_REENVIO_SEGUNDOS} segundos.`
       : "Ya puedes reenviar el código.";
 
-  async function verificar(e: FormEvent) {
-    e.preventDefault();
-    if (!hydrated || pendiente.current || codigo.length !== CODIGO_LONGITUD || agotado) return;
-    pendiente.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await enviarCodigo(codigo);
+  const verifyMutation = useMutation({
+    mutationFn: ({ codigo }: z.infer<typeof codigoSchema>) =>
+      enviarCodigo(codigo),
+    onSuccess: () => {
+      reset({ codigo: "" });
       router.replace("/recuperar-contrasena/nueva");
-    } catch (failure) {
+    },
+    onError: (failure) => {
       const detalle = failure instanceof RecoveryFailure ? failure : null;
-      setError(detalle?.message ?? "El servicio no está disponible. Inténtalo más tarde.");
+      const errorMessage =
+        detalle?.message ??
+        "El servicio no está disponible. Inténtalo más tarde.";
       setReiniciar(detalle?.options.reiniciar === true);
       if (detalle?.options.agotado) {
         setAgotado(true);
         requestAnimationFrame(() => botonReenviar.current?.focus());
       }
-      setCodigo("");
-    } finally {
-      pendiente.current = false;
-      setBusy(false);
-    }
-  }
-
-  async function reenviar() {
-    if (espera > 0 || reenviando) return;
-    setReenviando(true);
-    setError("");
-    try {
-      await solicitarCodigo();
-      setCodigo("");
+      setValue("codigo", "", {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+      setError(
+        "codigo",
+        { type: "server", message: errorMessage },
+        { shouldFocus: !detalle?.options.agotado },
+      );
+    },
+  });
+  const resendMutation = useMutation({
+    mutationFn: () => solicitarCodigo(),
+    onSuccess: () => {
+      reset({ codigo: "" });
       setAgotado(false);
       setEspera(COOLDOWN_REENVIO_SEGUNDOS);
       setReenviado(true);
-    } catch (failure) {
-      setError(failure instanceof RecoveryFailure ? failure.message : "El servicio no está disponible. Inténtalo más tarde.");
-    } finally {
-      setReenviando(false);
-    }
+    },
+    onError: (failure) => {
+      setError("root.server", {
+        type: "server",
+        message:
+          failure instanceof RecoveryFailure
+            ? failure.message
+            : "El servicio no está disponible. Inténtalo más tarde.",
+      });
+    },
+  });
+
+  const busy = verifyMutation.isPending;
+  const reenviando = resendMutation.isPending;
+  const codigoError = formState.errors.codigo?.message;
+  const requestError = formState.errors.root?.server?.message;
+  const verificar = handleSubmit((values) => {
+    if (!hydrated || verifyMutation.isPending || agotado) return;
+    clearErrors("root.server");
+    verifyMutation.mutate(values);
+  });
+  function reenviar() {
+    if (espera > 0 || resendMutation.isPending) return;
+    clearErrors("codigo");
+    clearErrors("root.server");
+    resendMutation.mutate();
   }
 
-  const invalido = Boolean(error);
-
   return (
-    <Card className="mx-auto w-full max-w-md border border-border ring-0">
-      <form noValidate onSubmit={verificar}>
+    <Card className="mx-auto w-full max-w-md border border-border bg-sage ring-0">
+      <form
+        noValidate
+        onSubmit={verificar}
+        aria-busy={busy}
+      >
         <CardHeader>
           <span className="eyebrow">VERIFICACIÓN</span>
           <CardTitle>
@@ -134,6 +177,12 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
             Escribe el código de 6 dígitos que enviamos a{" "}
             <span className="font-semibold">{maskedEmail}</span>. Vence en 10 minutos.
           </CardDescription>
+          <Link
+            href="/recuperar-contrasena"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
+          >
+            Cambiar correo
+          </Link>
         </CardHeader>
         <CardContent className="mt-4">
           <Field>
@@ -144,7 +193,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                 type="button"
                 variant="outline"
                 size="xs"
-                className="h-11 min-h-11 px-3 text-xs"
+                className="h-11 min-h-11 px-3 text-xs disabled:border-solid"
                 disabled={!hydrated || espera > 0 || reenviando}
                 onClick={reenviar}
               >
@@ -152,41 +201,59 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                 {reenviando ? "Reenviando…" : espera > 0 ? `Reenviar en ${formatoTiempo(espera)}` : "Reenviar código"}
               </Button>
             </div>
-            <InputOTP
-              id="codigo-verificacion"
-              maxLength={CODIGO_LONGITUD}
-              pattern={REGEXP_ONLY_DIGITS}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              value={codigo}
-              onChange={(valor) => {
-                setCodigo(valor);
-                if (error) setError("");
-              }}
-              disabled={!hydrated || busy || agotado}
-              required
-              aria-invalid={invalido}
-              aria-describedby={`codigo-ayuda${invalido ? " codigo-error" : ""}`}
-            >
-              <InputOTPGroup className={clasesSlot}>
-                {[0, 1, 2].map((i) => (
-                  <InputOTPSlot key={i} index={i} aria-invalid={invalido} />
-                ))}
-              </InputOTPGroup>
-              <InputOTPSeparator className="mx-1 min-[420px]:mx-2" />
-              <InputOTPGroup className={clasesSlot}>
-                {[3, 4, 5].map((i) => (
-                  <InputOTPSlot key={i} index={i} aria-invalid={invalido} />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
+            <Controller
+              control={control}
+              name="codigo"
+              render={({ field, fieldState }) => (
+                <InputOTP
+                  ref={field.ref}
+                  id="codigo-verificacion"
+                  name={field.name}
+                  maxLength={CODIGO_LONGITUD}
+                  pattern={REGEXP_ONLY_DIGITS}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={field.value}
+                  onBlur={field.onBlur}
+                  onChange={(value) => {
+                    field.onChange(value);
+                    clearErrors("codigo");
+                    clearErrors("root.server");
+                  }}
+                  disabled={!hydrated || busy || agotado}
+                  required
+                  aria-invalid={Boolean(fieldState.error)}
+                  aria-describedby={`codigo-ayuda${fieldState.error ? " codigo-error" : ""}`}
+                >
+                  <InputOTPGroup className={clasesSlot}>
+                    {[0, 1, 2].map((i) => (
+                      <InputOTPSlot
+                        key={i}
+                        index={i}
+                        aria-invalid={Boolean(fieldState.error)}
+                      />
+                    ))}
+                  </InputOTPGroup>
+                  <InputOTPSeparator className="mx-1 min-[420px]:mx-2" />
+                  <InputOTPGroup className={clasesSlot}>
+                    {[3, 4, 5].map((i) => (
+                      <InputOTPSlot
+                        key={i}
+                        index={i}
+                        aria-invalid={Boolean(fieldState.error)}
+                      />
+                    ))}
+                  </InputOTPGroup>
+                </InputOTP>
+              )}
+            />
             <FieldDescription id="codigo-ayuda" className="text-deep">
               Revisa también la carpeta de spam. Cada código solo sirve una vez.
             </FieldDescription>
-            {invalido && (
+            {codigoError && (
               <p className="field-error" id="codigo-error" role="alert">
                 <span aria-hidden="true">!</span>
-                {error}
+                {codigoError}
                 {reiniciar && (
                   <>
                     {" "}
@@ -195,6 +262,11 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                     </Link>
                   </>
                 )}
+              </p>
+            )}
+            {requestError && (
+              <p className="field-error" role="alert">
+                {requestError}
               </p>
             )}
             <p className="sr-only" role="status" aria-live="polite">
@@ -211,7 +283,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
           <Field>
             <Button
               type="submit"
-              className="h-12 w-full text-sm"
+              className="h-12 w-full text-sm disabled:border-solid"
               disabled={!hydrated || busy || agotado || codigo.length !== CODIGO_LONGITUD}
             >
               {busy ? "Verificando…" : "Verificar"}

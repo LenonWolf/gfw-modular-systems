@@ -4,13 +4,18 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import { DEFAULT_MAP_SIZE, type MapSize } from "@/lib/mapas/size";
+import { mapAreaNameFormSchema } from "@/lib/validation/mapas";
 import {
   Stage,
   Layer,
@@ -494,8 +499,16 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const [selectionRotation, setSelectionRotation] = useState(0);
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
   const [areaShapeId, setAreaShapeId] = useState<number | null>(null);
-  const [areaName, setAreaName] = useState("");
-  const [areaNameError, setAreaNameError] = useState("");
+  const areaNameForm = useForm<z.infer<typeof mapAreaNameFormSchema>>({
+    resolver: zodResolver(mapAreaNameFormSchema),
+    defaultValues: { name: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const resetAreaNameForm = areaNameForm.reset;
+  const areaNameError = areaNameForm.formState.errors.name;
+  const areaNameField = areaNameForm.register("name");
+  const areaNameErrorId = useId();
   const [areaPanelOpen, setAreaPanelOpen] = useState(false);
   const [labelEditor, setLabelEditor] = useState<{
     shapeId: number;
@@ -633,10 +646,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       setLabelEditor(null);
       setInfoDialogOpen(false);
       setAreaShapeId(null);
-      setAreaNameError("");
+      resetAreaNameForm({ name: "" });
       changeTool("select");
     },
-    [applySelection, changeTool]
+    [applySelection, changeTool, resetAreaNameForm]
   );
 
   const undo = useCallback(() => {
@@ -1788,7 +1801,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const closeAreaInfo = () => {
     setInfoDialogOpen(false);
-    setAreaNameError("");
+    resetAreaNameForm({ name: "" });
     setAreaShapeId(null);
   };
 
@@ -1845,24 +1858,25 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     if (!shape) return;
 
     setAreaShapeId(shape.id);
-    setAreaName(shape.name ?? "");
-    setAreaNameError("");
+    resetAreaNameForm({ name: shape.name ?? "" });
     setInfoDialogOpen(true);
   };
 
   const handleAreaNameSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (areaShapeId === null) return;
+    void areaNameForm.handleSubmit(({ name }) => {
+      if (areaShapeId === null) return;
 
-    const result = applyAreaName(areaShapeId, areaName);
-    if (!result.ok) {
-      setAreaNameError(result.error);
-      areaNameInputRef.current?.focus();
-      return;
-    }
+      const result = applyAreaName(areaShapeId, name);
+      if (!result.ok) {
+        areaNameForm.setError("name", { type: "server", message: result.error }, { shouldFocus: true });
+        return;
+      }
 
-    setInfoDialogOpen(false);
-    setAreaShapeId(null);
+      areaNameForm.reset({ name });
+      setInfoDialogOpen(false);
+      setAreaShapeId(null);
+    })(event);
   };
 
   const labelEditDoneRef = useRef(false);
@@ -2269,20 +2283,19 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   );
 
   const applySize = useCallback(
-    (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
+    (draft: SelectionSizeDraft): boolean => {
       const selected = shapesRef.current.filter((shape) =>
         selectedIdsRef.current.includes(shape.id)
       );
       const result = resizeShapesToSize(
         selected,
-        Number(effectiveSizeDraft.width),
-        Number(effectiveSizeDraft.height),
+        Number(draft.width),
+        Number(draft.height),
         mapRect
       );
       if (!result.ok) {
         setSizeMessage(failure(resizeRejectionMessage(result.reason)));
-        return;
+        return false;
       }
 
       const resizedById = new Map(result.shapes.map((shape) => [shape.id, shape]));
@@ -2295,11 +2308,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       setShapes(next);
       setSizeMessage(
         success(
-          `Tamaño aplicado: ${Math.round(Number(effectiveSizeDraft.width))} × ${Math.round(Number(effectiveSizeDraft.height))} px.`
+          `Tamaño aplicado: ${Math.round(Number(draft.width))} × ${Math.round(Number(draft.height))} px.`
         )
       );
+      return true;
     },
-    [cacheBeforeArea, effectiveSizeDraft, mapRect, recordUndo]
+    [cacheBeforeArea, mapRect, recordUndo]
   );
 
   return (
@@ -3187,7 +3201,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         onClose={closeAreaInfo}
         className="m-auto w-[min(92vw,460px)] rounded-2xl border border-forest bg-sage p-6 text-deep shadow-2xl backdrop:bg-deep/60"
       >
-        <form onSubmit={handleAreaNameSubmit}>
+        <form noValidate onSubmit={handleAreaNameSubmit}>
           <p className="font-mono text-xs uppercase tracking-widest">
             Información del área
           </p>
@@ -3202,26 +3216,29 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
           <label className="mt-5 block text-sm font-medium">
             Nombre del área
             <input
-              ref={areaNameInputRef}
+              {...areaNameField}
+              ref={(element) => {
+                areaNameField.ref(element);
+                areaNameInputRef.current = element;
+              }}
               type="text"
               required
               maxLength={AREA_NAME_MAX_LENGTH}
-              value={areaName}
               onChange={(event) => {
-                setAreaName(event.target.value);
-                if (areaNameError) setAreaNameError("");
+                areaNameField.onChange(event);
+                if (areaNameError) areaNameForm.clearErrors("name");
               }}
               aria-invalid={Boolean(areaNameError)}
-              aria-describedby={areaNameError ? "area-name-error" : undefined}
+              aria-describedby={areaNameError ? areaNameErrorId : undefined}
               className={`mt-2 min-h-11 w-full rounded-lg border bg-mint px-3 py-2 text-sm text-deep ${areaNameError ? "border-2 border-error-border" : "border-forest"}`}
               placeholder="Ej. Recepción"
             />
           </label>
 
           {areaNameError && (
-            <p id="area-name-error" role="alert" className="field-error">
+            <p id={areaNameErrorId} role="alert" className="field-error">
               <span aria-hidden="true">!</span>
-              {areaNameError}
+              {areaNameError.message}
             </p>
           )}
 

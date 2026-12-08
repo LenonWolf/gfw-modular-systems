@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { renderWithQueryClient } from "./query-test-utils";
 
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: { children: React.ReactNode; href: string }) => (
@@ -110,7 +111,7 @@ it("los enlaces legales de los pies miden al menos 44 px de alto", () => {
 it("Sign-Up muestra el aviso de aceptacion solo en el paso de la cuenta, con enlaces en pestaña nueva", async () => {
   const { RegistrationForm } = await import("@/components/onboarding/forms");
   const { fireEvent } = await import("@testing-library/react");
-  render(<RegistrationForm />);
+  renderWithQueryClient(<RegistrationForm />);
   expect(screen.queryByText(/Al crear tu cuenta aceptas/)).toBeNull();
 
   const cambiar = (etiqueta: string, valor: string) =>
@@ -137,4 +138,18 @@ it("Sign-Up muestra el aviso de aceptacion solo en el paso de la cuenta, con enl
     expect(enlace.textContent).toContain("se abre en una pestaña nueva");
     expect(enlace.className).toContain("min-h-11");
   }
+});
+
+it("no muestra error de municipio mientras el estado está vacío y el campo deshabilitado", async () => {
+  const { RegistrationForm } = await import("@/components/onboarding/forms");
+  const { fireEvent } = await import("@testing-library/react");
+  renderWithQueryClient(<RegistrationForm />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+  const municipio = await screen.findByLabelText("Municipio o alcaldía") as HTMLSelectElement;
+  expect(municipio.disabled).toBe(true);
+  expect(municipio.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.queryByText("Selecciona un municipio o alcaldía.")).toBeNull();
+  expect(screen.queryByText("Selecciona un municipio del estado indicado.")).toBeNull();
 });

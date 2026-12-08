@@ -39,13 +39,13 @@ test("registration handles server field errors, conflicts and non-JSON outages",
   await page.route("**/api/auth/registro",route=>route.fulfill({status:409,contentType:"application/json",body:'{"error":"private details"}'}));
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("main").getByRole("alert")).toContainText("No se pudo completar");await expect(page.locator("#contraseniaAdmin")).toHaveValue("");
   await admin(page);await page.route("**/api/auth/registro",route=>route.fulfill({status:503,contentType:"text/html",body:'private error'}));
-  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("main").getByRole("alert")).toContainText("El servicio no está disponible");await expect(page.getByRole("status")).toHaveCount(0);
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("main").getByRole("alert")).toContainText("El servicio no está disponible");await expect(page.locator("main").getByRole("status")).toHaveCount(0);
 });
 
 test("pending registration blocks duplicate requests and anonymous panel stays protected",async({page})=>{
   await page.goto("/registro");await company(page);await page.getByRole("button",{name:"Continuar"}).click();await admin(page);
   let requests=0;await page.route("**/api/auth/registro",async route=>{requests++;await new Promise(resolve=>setTimeout(resolve,150));await route.fulfill({status:201,contentType:"application/json",body:'{"ok":true}'});});
-  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.getByRole("status")).toContainText("Empresa y cuenta creadas");expect(requests).toBe(1);
+  await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();await expect(page.locator("main").getByRole("status")).toContainText("Empresa y cuenta creadas");expect(requests).toBe(1);
   await page.goto("/panel");await expect(page).toHaveURL("/iniciar-sesion");await expect(page.getByRole("heading",{name:"Iniciar sesión."})).toBeVisible();
 });
 
@@ -65,7 +65,7 @@ test("navigation, real request contracts and no web storage persistence", async 
   await page.getByRole("button",{name:"Continuar"}).click();
   await admin(page);
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
-  await expect(page.getByRole("status")).toContainText("Ya puedes iniciar sesión");
+  await expect(page.locator("main").getByRole("status")).toContainText("Ya puedes iniciar sesión");
   await expect(page.locator("#contraseniaAdmin")).toHaveValue("");
   await page.getByRole("link",{name:"Inicia sesión",exact:true}).click();
   await expect(page).toHaveURL("/iniciar-sesion");
@@ -95,7 +95,7 @@ test("state dependency and password mismatch", async ({ page }) => {
   await page.locator("#confirmarContrasenia").fill("no coincide");
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
   await expect(page.locator("#confirmarContrasenia-error")).toContainText("no coinciden");
-  await expect(page.getByRole("status")).toHaveCount(0);
+  await expect(page.locator("main").getByRole("status")).toHaveCount(0);
 });
 
 test("registration strength meter follows typing and login gives clear guidance", async ({ page }) => {
@@ -139,7 +139,7 @@ test("untrusted text remains inert and confirmed registration locks repeated sub
   await page.locator("#razonSocial").fill('<img src=x onerror="window.untrusted=true">');
   await page.getByRole("button",{name:"Continuar"}).click(); await admin(page);
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
-  await expect(page.getByRole("status")).toContainText("Empresa y cuenta creadas");
+  await expect(page.locator("main").getByRole("status")).toContainText("Empresa y cuenta creadas");
   expect(await page.evaluate(()=>Reflect.get(window,"untrusted"))).toBeUndefined();
   await expect(page.getByRole("button",{name:"Crear empresa y cuenta"})).toBeDisabled();
   await expect(page.locator("#contraseniaAdmin")).toHaveValue("");
@@ -165,7 +165,7 @@ test("logo decoding, rejection, remove and complete registration with logo", asy
   await expect(page.getByAltText("Vista previa del logo")).toBeVisible();
   await page.getByRole("button",{name:"Continuar"}).click(); await admin(page);
   await page.getByRole("button",{name:"Crear empresa y cuenta"}).click();
-  await expect(page.getByRole("status")).toContainText("Empresa y cuenta creadas");
+  await expect(page.locator("main").getByRole("status")).toContainText("Empresa y cuenta creadas");
 });
 
 test("file limits and competing selections", async ({ page }) => {
@@ -202,8 +202,9 @@ test("responsive pages, no excess scroll and saved previews", async ({ page }) =
       await page.emulateMedia({reducedMotion:"reduce"});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
       if(route!=="/") {
-        const gap=await page.evaluate(()=> {const a=document.querySelector(".form-container")!.getBoundingClientRect(); const b=document.querySelector(".auth-footer")!.getBoundingClientRect();return b.top-a.bottom;});
-        expect(gap).toBeLessThan(35);
+        const footerPlacement=await page.evaluate(()=> {const a=document.querySelector(".form-container")!.getBoundingClientRect(); const b=document.querySelector(".auth-footer")!.getBoundingClientRect();return {contentBottom:a.bottom,footerTop:b.top,footerBottom:b.bottom,viewportHeight:window.innerHeight};});
+        expect(footerPlacement.footerTop).toBeGreaterThanOrEqual(footerPlacement.contentBottom);
+        expect(footerPlacement.footerBottom).toBeGreaterThanOrEqual(footerPlacement.viewportHeight-48);
         if(route==="/iniciar-sesion") expect(await page.evaluate(()=>document.documentElement.scrollHeight)).toBeLessThanOrEqual(905);
       }
       if(width===375 || width===1440) await page.screenshot({path:`test-results/previews/${route.replaceAll("/","")||"welcome"}-${width}.png`,fullPage:true});
@@ -227,11 +228,14 @@ test("brand contrast, focus, dark preference and touch controls", async ({ page 
     const label=getComputedStyle(document.querySelector('label')!);
     const error=getComputedStyle(document.querySelector('.field-error')!);
     const button=getComputedStyle(document.querySelector('.submit-button')!);
-    return {body,ratios:[ratio(label.color,body),ratio(error.color,body),ratio(button.color,button.backgroundColor)],heights:Array.from(document.querySelectorAll('input,button')).filter(e=>e.getBoundingClientRect().width>0 && !e.closest('nextjs-portal')).map(e=>e.getBoundingClientRect().height), animations:Array.from(document.querySelectorAll('.territorial-building, .territorial-pulse, .territorial-scan')).map(e=>getComputedStyle(e).animationName),outline:getComputedStyle(document.activeElement!).outlineStyle};
+    const controls=Array.from(document.querySelectorAll('input,button')).filter(e=>e.getBoundingClientRect().width>0 && !e.closest('nextjs-portal') && e.getAttribute("aria-label")!=="Open Tanstack query devtools").map(e=>({name:e.getAttribute('aria-label')||e.textContent?.trim()||e.tagName.toLowerCase(),height:e.getBoundingClientRect().height}));
+    return {body,errorSurface:error.backgroundColor,errorBorder:error.borderColor,ratios:[ratio(label.color,body),ratio(error.color,body),ratio(error.color,error.backgroundColor),ratio(button.color,button.backgroundColor)],controls, animations:Array.from(document.querySelectorAll('.territorial-building, .territorial-pulse, .territorial-scan')).map(e=>getComputedStyle(e).animationName),outline:getComputedStyle(document.activeElement!).outlineStyle};
   });
   expect(checks.body).toBe("rgb(169, 194, 182)");
+  expect(checks.errorSurface).toBe("rgb(254, 226, 226)");
+  expect(checks.errorBorder).toBe("rgb(185, 28, 28)");
   for(const ratio of checks.ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
-  for(const height of checks.heights) expect(height).toBeGreaterThanOrEqual(44);
+  for(const control of checks.controls) expect(control.height,`${control.name} must be a 44px touch target`).toBeGreaterThanOrEqual(44);
   expect(checks.animations.length).toBeGreaterThan(0);
   for(const animation of checks.animations) expect(animation).toBe("none");
   expect(checks.outline).not.toBe("none");

@@ -5,11 +5,24 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
   type ReactNode,
 } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
 import { getSession, signIn, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { revalidarSesionSchema } from "@/lib/validation/onboarding";
+import { z } from "zod";
+
+class RevalidationFailure extends Error {
+  constructor(
+    message: string,
+    readonly field?: "contraseniaAdmin" | "root.server",
+  ) {
+    super(message);
+  }
+}
 
 type SessionTimeoutGuardProps = {
   correo: string;
@@ -30,9 +43,24 @@ export function SessionTimeoutGuard({
     initialRevalidableHasta,
   );
   const [modalOpen, setModalOpen] = useState(false);
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+  const form = useForm<
+    z.input<typeof revalidarSesionSchema>,
+    unknown,
+    z.output<typeof revalidarSesionSchema>
+  >({
+    resolver: zodResolver(revalidarSesionSchema),
+    defaultValues: { contraseniaAdmin: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const {
+    clearErrors,
+    formState,
+    handleSubmit,
+    register,
+    reset,
+    setError,
+  } = form;
 
   const redirectingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -147,77 +175,109 @@ export function SessionTimeoutGuard({
     }
   }, [modalOpen]);
 
-  async function handleRevalidate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
+  const revalidationMutation = useMutation({
+    mutationFn: async ({
+      contraseniaAdmin,
+    }: z.output<typeof revalidarSesionSchema>) => {
+      if (Date.now() >= revalidableHasta) {
+        await forceLogout();
+        throw new Error("La sesión ya no se puede revalidar.");
+      }
 
-    if (Date.now() >= revalidableHasta) {
-      await forceLogout();
-      return;
-    }
+      let result;
+      try {
+        result = await signIn("revalidar", {
+          contraseniaAdmin,
+          redirect: false,
+        });
+      } catch {
+        if (Date.now() >= revalidableHasta) {
+          await forceLogout();
+          throw new Error("La sesión ya no se puede revalidar.");
+        }
+        throw new RevalidationFailure(
+          "No se pudo validar tu sesión. Inténtalo de nuevo.",
+          "root.server",
+        );
+      }
 
-    if (!password) {
-      setError("Ingresa tu contraseña para continuar.");
-      inputRef.current?.focus();
-      return;
-    }
-
-    setPending(true);
-    setError("");
-
-    try {
-      const result = await signIn("revalidar", {
-        contraseniaAdmin: password,
-        redirect: false,
-      });
-
-      if (redirectingRef.current) return;
+      if (redirectingRef.current) {
+        throw new Error("La sesión se está cerrando.");
+      }
       if (!result?.ok) {
         if (Date.now() >= revalidableHasta) {
           await forceLogout();
-          return;
+          throw new Error("La sesión ya no se puede revalidar.");
         }
-        setError("Contraseña incorrecta o cuenta bloqueada temporalmente.");
-        setPending(false);
-        return;
+        throw new RevalidationFailure(
+          "Contraseña incorrecta o cuenta bloqueada temporalmente.",
+          "contraseniaAdmin",
+        );
       }
 
       if (Date.now() >= revalidableHasta) {
         await forceLogout();
-        return;
+        throw new Error("La sesión ya no se puede revalidar.");
       }
 
       const updatedSession = await getSession();
+      const updatedExpiraEn = updatedSession?.expiraEn;
+      const updatedRevalidableHasta = updatedSession?.revalidableHasta;
       if (
         redirectingRef.current ||
         !updatedSession?.user?.idAdmin ||
         updatedSession.user.email !== correo ||
         updatedSession.invalido ||
         updatedSession.authError ||
-        typeof updatedSession.expiraEn !== "number" ||
-        Date.now() >= updatedSession.expiraEn ||
-        typeof updatedSession.revalidableHasta !== "number" ||
-        Date.now() >= updatedSession.revalidableHasta
+        typeof updatedExpiraEn !== "number" ||
+        Date.now() >= updatedExpiraEn ||
+        typeof updatedRevalidableHasta !== "number" ||
+        Date.now() >= updatedRevalidableHasta
       ) {
         await forceLogout();
-        return;
+        throw new Error("La sesión ya no se puede revalidar.");
       }
-
+      return {
+        expiraEn: updatedExpiraEn,
+        revalidableHasta: updatedRevalidableHasta,
+      };
+    },
+    onSuccess: (updatedSession) => {
       setExpiraEn(updatedSession.expiraEn);
       setRevalidableHasta(updatedSession.revalidableHasta);
-      setPassword("");
-      setError("");
+      reset({ contraseniaAdmin: "" });
       setModalOpen(false);
-      setPending(false);
-    } catch {
+    },
+    onError: (failure) => {
+      if (redirectingRef.current) return;
       if (Date.now() >= revalidableHasta) {
-        await forceLogout();
+        void forceLogout();
         return;
       }
-      setError("No se pudo validar tu sesión. Inténtalo de nuevo.");
-      setPending(false);
-    }
-  }
+      const field =
+        failure instanceof RevalidationFailure
+          ? failure.field ?? "root.server"
+          : "root.server";
+      setError(field, {
+        type: "server",
+        message:
+          failure instanceof Error
+            ? failure.message
+            : "No se pudo validar tu sesión. Inténtalo de nuevo.",
+      });
+    },
+  });
+  const pending = revalidationMutation.isPending;
+  const revalidationError =
+    formState.errors.contraseniaAdmin?.message ??
+    formState.errors.root?.server?.message;
+  const handleRevalidate = handleSubmit(({ contraseniaAdmin }) => {
+    clearErrors("root.server");
+    revalidationMutation.mutate({ contraseniaAdmin });
+  });
+  const passwordRegistration = register("contraseniaAdmin", {
+    onChange: () => clearErrors("root.server"),
+  });
 
   return (
     <>
@@ -249,7 +309,12 @@ export function SessionTimeoutGuard({
           para continuar donde te quedaste.
         </p>
 
-        <form onSubmit={handleRevalidate} className="mt-5 space-y-4">
+        <form
+          noValidate
+          onSubmit={handleRevalidate}
+          className="mt-5 space-y-4"
+          aria-busy={pending}
+        >
           <div>
             <label
               htmlFor="revalidar-correo"
@@ -276,28 +341,30 @@ export function SessionTimeoutGuard({
               Contraseña
             </label>
             <input
-              ref={inputRef}
+              {...passwordRegistration}
+              ref={(element) => {
+                passwordRegistration.ref(element);
+                inputRef.current = element;
+              }}
               id="revalidar-contrasenia"
-              name="contraseniaAdmin"
               type="password"
               autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
               disabled={pending}
-              required
-              aria-invalid={error ? "true" : undefined}
-              aria-describedby={error ? "revalidar-error" : undefined}
+              aria-invalid={revalidationError ? "true" : undefined}
+              aria-describedby={
+                revalidationError ? "revalidar-error" : undefined
+              }
               className="mt-1 w-full rounded-lg border border-forest bg-white px-3 py-2 text-sm text-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep"
             />
           </div>
 
-          {error ? (
+          {revalidationError ? (
             <p
               id="revalidar-error"
               role="alert"
               className="text-xs font-medium text-red-700"
             >
-              {error}
+              {revalidationError}
             </p>
           ) : null}
 

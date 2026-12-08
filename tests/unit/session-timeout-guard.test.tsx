@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -106,6 +107,29 @@ it("revalida con NextAuth, actualiza ambos vencimientos y cierra el diálogo", a
     redirect: false,
   });
   expect(screen.getByText("Mapa sin guardar")).toBeTruthy();
+});
+
+it("asocia el rechazo de NextAuth al campo de contraseña sin reconsultar la sesión", async () => {
+  mocks.signIn.mockResolvedValueOnce({ ok: false, error: "CredentialsSignin" });
+  render(page(Date.now() + 1000, Date.now() + 2 * 60 * 60 * 1000));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+
+  const password = screen.getByLabelText("Contraseña");
+  fireEvent.change(password, { target: { value: "password-existing" } });
+  await act(async () => {
+    fireEvent.submit(password.closest("form")!);
+    for (let index = 0; index < 8; index++) await Promise.resolve();
+  });
+
+  expect(
+    screen.getByText("Contraseña incorrecta o cuenta bloqueada temporalmente."),
+  ).toBeTruthy();
+  expect(password.getAttribute("aria-invalid")).toBe("true");
+  expect(password.getAttribute("aria-describedby")).toBe("revalidar-error");
+  expect(mocks.getSession).not.toHaveBeenCalled();
+  expect(mocks.signOut).not.toHaveBeenCalled();
 });
 
 it("cierra sesión manualmente y navega al inicio de sesión", async () => {
