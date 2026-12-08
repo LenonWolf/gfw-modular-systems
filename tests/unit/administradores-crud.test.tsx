@@ -699,6 +699,28 @@ describe("Componente UI AdminCrudSection", () => {
     },
   ];
 
+  it("enfoca el primer campo inválido del alta y relaciona su mensaje", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <AdminCrudSection
+        currentEmail="titular@empresa.com"
+        currentRole="ADMIN_EMPRESA"
+        canManageInitial
+        initialAdmins={initialAdmins}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar integrante" }));
+
+    const nombre = screen.getByLabelText("Nombre completo");
+    expect(await screen.findByText("Escribe entre 2 y 100 caracteres.")).toBeTruthy();
+    expect(document.activeElement).toBe(nombre);
+    expect(nombre.getAttribute("aria-invalid")).toBe("true");
+    expect(nombre.getAttribute("aria-describedby")).toBe("error-nuevo-admin-nombre");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("permite crear un nuevo integrante y eliminar uno existente con confirmación previa", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

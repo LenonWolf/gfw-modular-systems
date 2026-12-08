@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { renderWithQueryClient } from "./query-test-utils";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), fetch: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -22,15 +22,25 @@ import { SOPORTE_CORREO } from "@/lib/site-info";
 
 const respuesta = (status: number, cuerpo: unknown) =>
   Promise.resolve(new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json" } }));
+const originalElementFromPoint = document.elementFromPoint;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  if (!originalElementFromPoint) {
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => document.body,
+    });
+  }
   vi.stubGlobal("fetch", mocks.fetch);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   mocks.fetch.mockImplementation(() => respuesta(200, { ok: true }));
 });
 afterEach(() => {
   cleanup();
+  if (!originalElementFromPoint) {
+    Reflect.deleteProperty(document, "elementFromPoint");
+  }
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -178,7 +188,7 @@ it("señala el campo cuando la contraseña es igual a la actual sin pedir otro c
 });
 
 it("Log-In ofrece el enlace de recuperacion y muestra el aviso tras restablecer", () => {
-  const { rerender } = renderWithQueryClient(<LoginForm />);
+  const { rerender } = render(<LoginForm />);
   const enlace = screen.getByRole("link", { name: "¿Olvidaste tu contraseña?" });
   expect(enlace.getAttribute("href")).toBe("/recuperar-contrasena");
   expect(screen.queryByText("Contraseña actualizada")).toBeNull();

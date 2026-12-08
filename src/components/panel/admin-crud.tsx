@@ -9,12 +9,15 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod";
 import {
   Alert,
   Button,
@@ -27,11 +30,10 @@ import {
 import { Icon } from "@/components/onboarding/visuals";
 import { showToast } from "@/components/ui/toast";
 import {
-  validarCrearAdministrador,
+  crearAdministradorSchema,
   type CrearAdministradorInput,
   type RolAsignable,
 } from "@/lib/validation/administradores";
-import type { Errors } from "@/lib/contracts/onboarding";
 import {
   puedeGestionarRol,
   rolesInferiores,
@@ -338,11 +340,29 @@ export function AdminCrudSection({
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("Todos");
 
-  const [nombreAdmin, setNombreAdmin] = useState("");
-  const [correoAdmin, setCorreoAdmin] = useState("");
-  const [rolAdmin, setRolAdmin] = useState<RolAsignable>("OPERADOR");
-  const [formErrors, setFormErrors] = useState<Errors>({});
-  const [submitError, setSubmitError] = useState("");
+  const createAdminForm = useForm<
+    z.input<typeof crearAdministradorSchema>,
+    unknown,
+    z.output<typeof crearAdministradorSchema>
+  >({
+    resolver: zodResolver(crearAdministradorSchema),
+    defaultValues: {
+      nombreAdmin: "",
+      correoAdmin: "",
+      rolAdmin: "OPERADOR",
+    },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const {
+    clearErrors,
+    control,
+    formState,
+    handleSubmit,
+    reset,
+    setError,
+  } = createAdminForm;
+  const submitError = formState.errors.root?.server?.message;
   const [submitSuccess, setSubmitSuccess] = useState("");
   const [operationError, setOperationError] = useState("");
   const [targetToDelete, setTargetToDelete] = useState<PanelAdmin | null>(null);
@@ -438,7 +458,7 @@ export function AdminCrudSection({
           administradores: [...previous.administradores, optimisticAdmin],
         });
       }
-      setSubmitError("");
+      clearErrors("root.server");
       setSubmitSuccess("");
       return { previous, optimisticId };
     },
@@ -446,7 +466,10 @@ export function AdminCrudSection({
       if (context?.previous) {
         queryClient.setQueryData(adminListKey, context.previous);
       }
-      setSubmitError(error.message);
+      setError("root.server", {
+        type: "server",
+        message: error.message,
+      });
     },
     onSuccess: (created, _variables, context) => {
       queryClient.setQueryData<AdministradoresResponse>(
@@ -464,9 +487,11 @@ export function AdminCrudSection({
           };
         },
       );
-      setNombreAdmin("");
-      setCorreoAdmin("");
-      setRolAdmin("OPERADOR");
+      reset({
+        nombreAdmin: "",
+        correoAdmin: "",
+        rolAdmin: "OPERADOR",
+      });
       setSubmitSuccess(`Invitación enviada a ${created.nombreAdmin}.`);
       showToast({
         title: "Invitación enviada",
@@ -697,39 +722,34 @@ export function AdminCrudSection({
     }
   }
 
-  async function handleCreate(e: FormEvent) {
-    e.preventDefault();
-    if (writesPending || !canManage || !adminsQuery.data) return;
-    setSubmitError("");
-    setSubmitSuccess("");
-
-    const validation = validarCrearAdministrador({
-      nombreAdmin,
-      correoAdmin,
-      rolAdmin,
-    });
-
-    if (!validation.success || !validation.data) {
-      setFormErrors(validation.errors);
+  function handleCreate(event: FormEvent<HTMLFormElement>) {
+    if (writesPending || !canManage || !adminsQuery.data) {
+      event.preventDefault();
       return;
     }
+    const optimisticId = `optimistic-${Date.now()}-${++optimisticIdSequence.current}`;
+    const submit = handleSubmit((datos) => {
+      clearErrors("root.server");
+      setSubmitSuccess("");
 
-    setFormErrors({});
-
-    if (preview) {
-      const exists = admins.some(
-        (item) =>
-          item.correoAdmin.toLowerCase() ===
-          validation.data!.correoAdmin.toLowerCase(),
-      );
-      if (exists) {
-        setSubmitError("No se pudo completar la operación");
+      if (
+        preview &&
+        admins.some(
+          (item) =>
+            item.correoAdmin.toLowerCase() ===
+            datos.correoAdmin.toLowerCase(),
+        )
+      ) {
+        setError("root.server", {
+          type: "server",
+          message: "No se pudo completar la operación",
+        });
         return;
       }
-    }
 
-    const optimisticId = `optimistic-${Date.now()}-${++optimisticIdSequence.current}`;
-    createAdminMutation.mutate({ datos: validation.data, optimisticId });
+      createAdminMutation.mutate({ datos, optimisticId });
+    });
+    void submit(event);
   }
 
   const handleResendInvitation = useCallback(
@@ -945,7 +965,12 @@ export function AdminCrudSection({
               Tu cuenta tiene permisos de solo lectura. Solo un Administrador de empresa puede dar de alta o eliminar integrantes.
             </Alert>
           ) : (
-            <form onSubmit={handleCreate} noValidate className="mt-5 grid gap-4">
+            <form
+              onSubmit={handleCreate}
+              noValidate
+              className="mt-5 grid gap-4"
+              aria-busy={createAdminMutation.isPending}
+            >
               {submitError && (
                 <Alert variant="error">
                   {submitError}
@@ -958,38 +983,70 @@ export function AdminCrudSection({
               )}
 
               <div>
-                <Input
-                  id="nuevo-admin-nombre"
-                  label="Nombre completo"
-                  type="text"
-                  value={nombreAdmin}
-                  onChange={(e) => setNombreAdmin(e.target.value)}
-                  aria-invalid={Boolean(formErrors.nombreAdmin)}
-                  aria-describedby={formErrors.nombreAdmin ? "error-nuevo-admin-nombre" : undefined}
-                  placeholder="Ej. Sofía Hernández"
+                <Controller
+                  control={control}
+                  name="nombreAdmin"
+                  render={({ field: input, fieldState }) => (
+                    <Input
+                      ref={input.ref}
+                      id="nuevo-admin-nombre"
+                      name={input.name}
+                      label="Nombre completo"
+                      type="text"
+                      value={input.value}
+                      onBlur={input.onBlur}
+                      onChange={(event) => {
+                        input.onChange(event);
+                        clearErrors("root.server");
+                      }}
+                      aria-invalid={Boolean(fieldState.error)}
+                      aria-describedby={
+                        fieldState.error
+                          ? "error-nuevo-admin-nombre"
+                          : undefined
+                      }
+                      placeholder="Ej. Sofía Hernández"
+                    />
+                  )}
                 />
-                {formErrors.nombreAdmin && (
+                {formState.errors.nombreAdmin?.message && (
                   <p id="error-nuevo-admin-nombre" role="alert" className="mt-1.5 text-xs font-medium text-deep">
-                    {formErrors.nombreAdmin}
+                    {formState.errors.nombreAdmin.message}
                   </p>
                 )}
               </div>
 
               <div>
-                <Input
-                  id="nuevo-admin-correo"
-                  label="Correo electrónico"
-                  type="email"
-                  autoComplete="off"
-                  value={correoAdmin}
-                  onChange={(e) => setCorreoAdmin(e.target.value)}
-                  aria-invalid={Boolean(formErrors.correoAdmin)}
-                  aria-describedby={formErrors.correoAdmin ? "error-nuevo-admin-correo" : undefined}
-                  placeholder="nombre@empresa.com"
+                <Controller
+                  control={control}
+                  name="correoAdmin"
+                  render={({ field: input, fieldState }) => (
+                    <Input
+                      ref={input.ref}
+                      id="nuevo-admin-correo"
+                      name={input.name}
+                      label="Correo electrónico"
+                      type="email"
+                      autoComplete="off"
+                      value={input.value}
+                      onBlur={input.onBlur}
+                      onChange={(event) => {
+                        input.onChange(event);
+                        clearErrors("root.server");
+                      }}
+                      aria-invalid={Boolean(fieldState.error)}
+                      aria-describedby={
+                        fieldState.error
+                          ? "error-nuevo-admin-correo"
+                          : undefined
+                      }
+                      placeholder="nombre@empresa.com"
+                    />
+                  )}
                 />
-                {formErrors.correoAdmin && (
+                {formState.errors.correoAdmin?.message && (
                   <p id="error-nuevo-admin-correo" role="alert" className="mt-1.5 text-xs font-medium text-deep">
-                    {formErrors.correoAdmin}
+                    {formState.errors.correoAdmin.message}
                   </p>
                 )}
               </div>
@@ -998,21 +1055,37 @@ export function AdminCrudSection({
                 <label htmlFor="nuevo-admin-rol" className="block text-sm font-medium">
                   Rol asignado
                 </label>
-                <select
-                  id="nuevo-admin-rol"
-                  value={rolAdmin}
-                  onChange={(e) => setRolAdmin(e.target.value as RolAsignable)}
-                  className={field}
-                >
-                  {assignableRoles.map((role) => (
-                    <option key={role} value={role}>
-                      {roleLabel(role)}
-                    </option>
-                  ))}
-                </select>
-                {formErrors.rolAdmin && (
-                  <p role="alert" className="mt-1.5 text-xs font-medium text-deep">
-                    {formErrors.rolAdmin}
+                <Controller
+                  control={control}
+                  name="rolAdmin"
+                  render={({ field: select, fieldState }) => (
+                    <select
+                      ref={select.ref}
+                      id="nuevo-admin-rol"
+                      name={select.name}
+                      value={select.value}
+                      onBlur={select.onBlur}
+                      onChange={(event) => {
+                        select.onChange(event);
+                        clearErrors("root.server");
+                      }}
+                      aria-invalid={Boolean(fieldState.error)}
+                      aria-describedby={
+                        fieldState.error ? "error-nuevo-admin-rol" : undefined
+                      }
+                      className={field}
+                    >
+                      {assignableRoles.map((role) => (
+                        <option key={role} value={role}>
+                          {roleLabel(role)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                />
+                {formState.errors.rolAdmin?.message && (
+                  <p id="error-nuevo-admin-rol" role="alert" className="mt-1.5 text-xs font-medium text-deep">
+                    {formState.errors.rolAdmin.message}
                   </p>
                 )}
               </div>
