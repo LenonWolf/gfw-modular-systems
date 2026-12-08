@@ -6,13 +6,17 @@ import {
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type Ref,
   type ReactNode,
 } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 import {
   companySchema,
   adminSchema,
   loginSchema,
-  errorsOf,
   states,
   type Errors,
   type Registration,
@@ -68,6 +72,8 @@ export function Field({
   children,
   disabled = false,
   describedBy,
+  inputRef,
+  selectRef,
 }: {
   id: string;
   value: string;
@@ -81,6 +87,8 @@ export function Field({
   children?: ReactNode;
   disabled?: boolean;
   describedBy?: string;
+  inputRef?: Ref<HTMLInputElement>;
+  selectRef?: Ref<HTMLSelectElement>;
 }) {
   const [visible, setVisible] = useState(false);
   // mostrar la contraseña pide dos pasos: el primero avisa que nadie esté mirando la pantalla
@@ -118,12 +126,17 @@ export function Field({
       <label htmlFor={id}>{labels[id]}</label>
       <div className="relative">
         {children ? (
-          <select {...props} onChange={(e) => onChange(e.target.value)}>
+          <select
+            {...props}
+            ref={selectRef}
+            onChange={(e) => onChange(e.target.value)}
+          >
             {children}
           </select>
         ) : (
           <Input
             {...props}
+            ref={inputRef}
             type={type === "password" && visible ? "text" : type}
             autoComplete={autoComplete}
             spellCheck={false}
@@ -241,75 +254,79 @@ function Result({ registration = false }: { registration?: boolean }) {
 export function LoginForm({ passwordReset = false }: { passwordReset?: boolean } = {}) {
   const hydrated = useHydrated();
   const router = useRouter();
-  const [values, setValues] = useState({
-    correoAdmin: "",
-    contraseniaAdmin: "",
+  const form = useForm<
+    z.input<typeof loginSchema>,
+    unknown,
+    z.output<typeof loginSchema>
+  >({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { correoAdmin: "", contraseniaAdmin: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
   });
-  const [errors, setErrors] = useState<Errors>({});
-  const [submitted, setSubmitted] = useState(false);
-  const [success, setSuccess] = useState(false);
-
-  const [busy, setBusy] = useState(false);
-  const [requestError, setRequestError] = useState("");
-  const pendingLogin = useRef(false);
+  const {
+    clearErrors,
+    control,
+    formState,
+    getValues,
+    handleSubmit,
+    reset,
+    setError,
+    setValue,
+  } = form;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  function edit(id: keyof typeof values, value: string) {
-    const next = { ...values, [id]: value };
-    setValues(next);
-    setSuccess(false);
-
-    if (errors[id]) {
-      const all = errorsOf(loginSchema.safeParse(next));
-      setErrors((old) => {
-        const copy = { ...old };
-        delete copy[id];
-        if (all[id]) copy[id] = all[id];
-        return copy;
-      });
-    }
-  }
-
-  function blur(id: string) {
-    const all = errorsOf(loginSchema.safeParse(values));
-    setErrors((old) => {
-      const next = { ...old };
-      delete next[id];
-      if (all[id]) next[id] = all[id];
-      return next;
-    });
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!hydrated || pendingLogin.current) return;
-
-    const next = errorsOf(loginSchema.safeParse(values));
-    setErrors(next);
-    setSubmitted(true);
-
-    if (Object.keys(next).length) {
-      setSuccess(false);
-      focusFirst(next);
-      return;
-    }
-
-    pendingLogin.current = true; setBusy(true); setRequestError("");
-    try {
-      const result = await signIn("credentials", { ...values, redirect: false });
+  const loginMutation = useMutation({
+    mutationFn: async (values: z.output<typeof loginSchema>) => {
+      let result;
+      try {
+        result = await signIn("credentials", { ...values, redirect: false });
+      } catch {
+        throw new Error("El servicio no está disponible. Inténtalo más tarde.");
+      }
+      if (!result?.ok || result.error) {
+        throw new Error(
+          "No pudimos iniciar sesión. Revisa tus datos e inténtalo de nuevo.",
+        );
+      }
+    },
+    onSuccess: () => {
       if (!mounted.current) return;
-      if (!result?.ok || result.error) { setRequestError("No pudimos iniciar sesión. Revisa tus datos e inténtalo de nuevo."); return; }
+      const correoAdmin = getValues("correoAdmin");
+      reset({ correoAdmin, contraseniaAdmin: "" });
       queueFlashToast({
         title: "Inicio de sesión exitoso",
         description: "Sesión autenticada correctamente.",
       });
       router.replace("/panel");
-    } catch { if (mounted.current) setRequestError("El servicio no está disponible. Inténtalo más tarde."); }
-    finally {
-      pendingLogin.current = false;
-      if (mounted.current) { setBusy(false); setSubmitted(false); setValues((old) => ({ ...old, contraseniaAdmin: "" })); }
-    }
+    },
+    onError: (failure) => {
+      if (!mounted.current) return;
+      setValue("contraseniaAdmin", "", {
+        shouldDirty: false,
+        shouldValidate: false,
+      });
+      setError("root.server", {
+        type: "server",
+        message:
+          failure instanceof Error
+            ? failure.message
+            : "El servicio no está disponible. Inténtalo más tarde.",
+      });
+    },
+  });
+  const busy = loginMutation.isPending;
+  const requestError = formState.errors.root?.server?.message;
+  const loginErrors: Errors = {};
+  for (const id of ["correoAdmin", "contraseniaAdmin"] as const) {
+    const message = formState.errors[id]?.message;
+    if (typeof message === "string") loginErrors[id] = message;
   }
+  const submit = handleSubmit((values) => {
+    if (!hydrated || loginMutation.isPending) return;
+    clearErrors("root.server");
+    loginMutation.mutate(values);
+  });
 
   return (
     <>
@@ -337,26 +354,46 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
               {requestError}
             </Alert>
           )}
-          {submitted && <ErrorSummary errors={errors} />}
-          <Field
-            id="correoAdmin"
-            type="email"
-            value={values.correoAdmin}
-            onChange={(v) => edit("correoAdmin", v)}
-            onBlur={() => blur("correoAdmin")}
-            error={errors.correoAdmin}
-            placeholder="nombre@empresa.com"
-            autoComplete="username"
+          {formState.isSubmitted && <ErrorSummary errors={loginErrors} />}
+          <Controller
+            control={control}
+            name="correoAdmin"
+            render={({ field, fieldState }) => (
+              <Field
+                id="correoAdmin"
+                type="email"
+                value={field.value}
+                onChange={(value) => {
+                  field.onChange(value);
+                  clearErrors("root.server");
+                }}
+                onBlur={field.onBlur}
+                inputRef={field.ref}
+                error={fieldState.error?.message}
+                placeholder="nombre@empresa.com"
+                autoComplete="username"
+              />
+            )}
           />
-          <Field
-            id="contraseniaAdmin"
-            type="password"
-            value={values.contraseniaAdmin}
-            onChange={(v) => edit("contraseniaAdmin", v)}
-            onBlur={() => blur("contraseniaAdmin")}
-            error={errors.contraseniaAdmin}
-            placeholder="Tu contraseña"
-            autoComplete="current-password"
+          <Controller
+            control={control}
+            name="contraseniaAdmin"
+            render={({ field, fieldState }) => (
+              <Field
+                id="contraseniaAdmin"
+                type="password"
+                value={field.value}
+                onChange={(value) => {
+                  field.onChange(value);
+                  clearErrors("root.server");
+                }}
+                onBlur={field.onBlur}
+                inputRef={field.ref}
+                error={fieldState.error?.message}
+                placeholder="Tu contraseña"
+                autoComplete="current-password"
+              />
+            )}
           />
           <Link
             href="/recuperar-contrasena"
@@ -380,7 +417,6 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
           </Button>
         </fieldset>
       </form>
-      {success && <Result />}
       <p className="form-note" id="login-lockout-note">
         <Icon name="alert" />
         <span>Por seguridad, después de 5 intentos fallidos el acceso se bloquea durante 15 minutos. Si no recuerdas tu contraseña, recupérala antes de volver a intentarlo.</span>
@@ -407,26 +443,63 @@ const empty: Registration = {
   contraseniaAdmin: "",
   confirmarContrasenia: "",
 };
-const companyKeys = [
+const companyFieldNames = [
   "razonSocial",
   "correoEmp",
   "rfc",
   "giro",
   "estadoEmp",
   "municipioEmp",
-  "logo",
-];
+] as const;
+const adminFieldNames = [
+  "nombreAdmin",
+  "correoAdmin",
+  "contraseniaAdmin",
+  "confirmarContrasenia",
+] as const;
+
 export function RegistrationForm() {
   const hydrated = useHydrated();
-  const [values, setValues] = useState<Registration>(empty);
+  const companyForm = useForm<
+    z.input<typeof companySchema>,
+    unknown,
+    z.output<typeof companySchema>
+  >({
+    resolver: zodResolver(companySchema),
+    defaultValues: {
+      razonSocial: empty.razonSocial,
+      correoEmp: empty.correoEmp,
+      rfc: empty.rfc,
+      giro: empty.giro,
+      estadoEmp: empty.estadoEmp,
+      municipioEmp: empty.municipioEmp,
+    },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const adminForm = useForm<
+    z.input<typeof adminSchema>,
+    unknown,
+    z.output<typeof adminSchema>
+  >({
+    resolver: zodResolver(adminSchema),
+    defaultValues: {
+      nombreAdmin: empty.nombreAdmin,
+      correoAdmin: empty.correoAdmin,
+      contraseniaAdmin: empty.contraseniaAdmin,
+      confirmarContrasenia: empty.confirmarContrasenia,
+    },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
   const [step, setStep] = useState(0);
-  const [errors, setErrors] = useState<Errors>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [companyValues, setCompanyValues] =
+    useState<z.output<typeof companySchema> | null>(null);
   const [success, setSuccess] = useState(false);
   const [logo, setLogo] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [logoError, setLogoError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [validatingLogo, setValidatingLogo] = useState(false);
   const [sending, setSending] = useState(false);
   const [requestError, setRequestError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -435,6 +508,14 @@ export function RegistrationForm() {
   const pending = useRef(false);
   const previewRef = useRef("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const focusCompanyField = useRef<
+    (typeof companyFieldNames)[number] | "logo" | null
+  >(null);
+  const companySetFocus = companyForm.setFocus;
+  const selectedState =
+    useWatch({ control: companyForm.control, name: "estadoEmp" }) ?? "";
+  const password =
+    useWatch({ control: adminForm.control, name: "contraseniaAdmin" }) ?? "";
 
   useEffect(() => {
     mounted.current = true;
@@ -449,41 +530,6 @@ export function RegistrationForm() {
       }
     };
   }, []);
-
-  const validateValues = (data: Registration) => ({
-    ...errorsOf(companySchema.safeParse(data)),
-    ...errorsOf(adminSchema.safeParse(data)),
-  });
-
-  function edit(id: keyof Registration, value: string) {
-    const next = {
-      ...values,
-      [id]: value,
-      ...(id === "estadoEmp" ? { municipioEmp: "" } : {}),
-    };
-    setValues(next);
-    setSuccess(false);
-
-    const all = validateValues(next);
-    setErrors((old) => {
-      const nextErrors: Errors = {};
-      for (const key of Object.keys(old)) {
-        if (all[key]) nextErrors[key] = all[key];
-      }
-      if (id === "estadoEmp") delete nextErrors.municipioEmp;
-      return nextErrors;
-    });
-  }
-
-  function blur(id: string) {
-    const all = validateValues(values);
-    setErrors((old) => {
-      const next = { ...old };
-      delete next[id];
-      if (all[id]) next[id] = all[id];
-      return next;
-    });
-  }
 
   function clearPreview() {
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
@@ -500,12 +546,12 @@ export function RegistrationForm() {
 
     if (!file) {
       pending.current = false;
-      setBusy(false);
+      setValidatingLogo(false);
       return;
     }
 
     pending.current = true;
-    setBusy(true);
+    setValidatingLogo(true);
 
     try {
       await validateLogo(file);
@@ -525,7 +571,7 @@ export function RegistrationForm() {
     } finally {
       if (version === logoVersion.current) {
         pending.current = false;
-        setBusy(false);
+        setValidatingLogo(false);
       }
     }
   }
@@ -535,81 +581,141 @@ export function RegistrationForm() {
     void selectLogo();
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!hydrated || pending.current) return;
+  useEffect(() => {
+    if (step !== 0 || !focusCompanyField.current) return;
+    const field = focusCompanyField.current;
+    focusCompanyField.current = null;
+    if (field === "logo") {
+      fileInput.current?.focus();
+    } else {
+      companySetFocus(field);
+    }
+  }, [step, companySetFocus]);
 
-    setSubmitted(true);
-    setSuccess(false);
-
-    const next =
-      step === 0
-        ? errorsOf(companySchema.safeParse(values))
-        : validateValues(values);
-
-    if (logoError) next.logo = logoError;
-    setErrors(next);
-
-    if (Object.keys(next).length) {
-      if (Object.keys(next).some((id) => companyKeys.includes(id))) {
-        setStep(0);
+  const registrationMutation = useMutation({
+    mutationFn: async ({
+      values,
+      selectedLogo,
+      version,
+    }: {
+      values: Registration;
+      selectedLogo: File | null;
+      version: number;
+    }) => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const timer = window.setTimeout(() => controller.abort(), 30_000);
+      try {
+        setSending(true);
+        if (selectedLogo) {
+          setValidatingLogo(true);
+          await validateLogo(selectedLogo);
+        }
+        if (version !== logoVersion.current) return false;
+        await registerAccount(values, selectedLogo, controller.signal);
+        return true;
+      } finally {
+        window.clearTimeout(timer);
+        if (abortRef.current === controller) abortRef.current = null;
+        if (version === logoVersion.current && mounted.current) {
+          setValidatingLogo(false);
+          setSending(false);
+        }
       }
-      focusFirst(next);
-      return;
-    }
-
-    if (step === 0) {
-      setStep(1);
-      setSubmitted(false);
-      requestAnimationFrame(() =>
-        document.getElementById("nombreAdmin")?.focus(),
-      );
-      return;
-    }
-
-    const version = logoVersion.current;
-    pending.current = true;
-    setBusy(true);
-    setRequestError("");
-    setSending(true);
-    const controller = new AbortController(); abortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), 30_000);
-
-    try {
-      if (logo) await validateLogo(logo);
-      if (version !== logoVersion.current) return;
-      await registerAccount(values, logo, controller.signal);
-      if (!mounted.current) return;
+    },
+    onSuccess: (completed, variables) => {
+      if (
+        !completed ||
+        !mounted.current ||
+        variables.version !== logoVersion.current
+      ) {
+        return;
+      }
       setSuccess(true);
-      setSubmitted(false);
       showToast({
         title: "Cuenta creada exitosamente",
         description: "Ya puedes iniciar sesión con tu cuenta de administrador.",
       });
-      clearPreview(); setLogo(null); if (fileInput.current) fileInput.current.value = "";
-      setValues((old) => ({
-        ...old,
+      clearPreview();
+      setLogo(null);
+      if (fileInput.current) fileInput.current.value = "";
+      adminForm.reset({
+        nombreAdmin: adminForm.getValues("nombreAdmin"),
+        correoAdmin: adminForm.getValues("correoAdmin"),
         contraseniaAdmin: "",
         confirmarContrasenia: "",
-      }));
-    } catch (error) {
-      if (!mounted.current || version !== logoVersion.current) return;
-      const fields = error instanceof RegistrationFailure ? error.fields : {};
-      setRequestError(error instanceof RegistrationFailure ? error.message : "No pudimos confirmar el resultado. Intenta iniciar sesión o vuelve a intentarlo.");
-      setErrors(fields);
-      if (Object.keys(fields).some((key) => companyKeys.includes(key))) setStep(0);
-      if (fields.logo) { clearPreview(); setLogo(null); setLogoError(fields.logo); }
-      focusFirst(fields);
-    } finally {
-      clearTimeout(timer); abortRef.current = null;
-      if (version === logoVersion.current) {
-        pending.current = false;
-        if (mounted.current) { setSending(false); setBusy(false); setValues((old) => ({ ...old, contraseniaAdmin: "", confirmarContrasenia: "" })); }
+      });
+    },
+    onError: (failure, variables) => {
+      if (
+        !mounted.current ||
+        variables.version !== logoVersion.current
+      ) {
+        return;
       }
-    }
-  }
-  const field = (
-    id: keyof Registration,
+      const fields =
+        failure instanceof RegistrationFailure ? failure.fields : {};
+      setRequestError(
+        failure instanceof RegistrationFailure
+          ? failure.message
+          : "No pudimos confirmar el resultado. Intenta iniciar sesión o vuelve a intentarlo.",
+      );
+
+      let firstCompanyError:
+        | (typeof companyFieldNames)[number]
+        | "logo"
+        | null = null;
+      for (const name of companyFieldNames) {
+        const message = fields[name];
+        if (!message) continue;
+        companyForm.setError(name, { type: "server", message });
+        firstCompanyError ??= name;
+      }
+      if (fields.logo) {
+        clearPreview();
+        setLogo(null);
+        setLogoError(fields.logo);
+        firstCompanyError ??= "logo";
+      }
+
+      let firstAdminError: (typeof adminFieldNames)[number] | null = null;
+      for (const name of adminFieldNames) {
+        const message = fields[name];
+        if (!message) continue;
+        adminForm.setError(
+          name,
+          { type: "server", message },
+          { shouldFocus: firstAdminError === null },
+        );
+        firstAdminError ??= name;
+      }
+
+      if (firstCompanyError) {
+        focusCompanyField.current = firstCompanyError;
+        setStep(0);
+      }
+    },
+    onSettled: (_data, error, variables) => {
+      if (variables.version !== logoVersion.current) return;
+      if (mounted.current) {
+        setValidatingLogo(false);
+        setSending(false);
+        if (error) {
+          adminForm.setValue("contraseniaAdmin", "", {
+            shouldDirty: false,
+            shouldValidate: false,
+          });
+          adminForm.setValue("confirmarContrasenia", "", {
+            shouldDirty: false,
+            shouldValidate: false,
+          });
+        }
+      }
+    },
+  });
+
+  const companyField = (
+    id: (typeof companyFieldNames)[number],
     props: {
       hint?: string;
       placeholder?: string;
@@ -620,18 +726,116 @@ export function RegistrationForm() {
       describedBy?: string;
     } = {},
   ) => (
-    <Field
+    <Controller
       key={id}
-      id={id}
-      value={values[id]}
-      onChange={(v) => edit(id, v)}
-      onBlur={() => blur(id)}
-      error={errors[id]}
-      {...props}
+      control={companyForm.control}
+      name={id}
+      render={({ field, fieldState }) => (
+        <Field
+          id={id}
+          value={field.value}
+          onChange={(value) => {
+            field.onChange(value);
+            if (id === "estadoEmp") {
+              companyForm.setValue("municipioEmp", "", {
+                shouldDirty: true,
+              });
+              companyForm.clearErrors("municipioEmp");
+            }
+          }}
+          onBlur={field.onBlur}
+          inputRef={props.children ? undefined : field.ref}
+          selectRef={props.children ? field.ref : undefined}
+          error={fieldState.error?.message}
+          {...props}
+        />
+      )}
     />
   );
+  const adminField = (
+    id: (typeof adminFieldNames)[number],
+    props: {
+      hint?: string;
+      placeholder?: string;
+      type?: string;
+      autoComplete?: string;
+      describedBy?: string;
+    } = {},
+  ) => (
+    <Controller
+      key={id}
+      control={adminForm.control}
+      name={id}
+      render={({ field, fieldState }) => (
+        <Field
+          id={id}
+          value={field.value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+          inputRef={field.ref}
+          error={fieldState.error?.message}
+          {...props}
+        />
+      )}
+    />
+  );
+  const busy = validatingLogo || registrationMutation.isPending;
+  const companyErrors: Errors = {};
+  for (const id of companyFieldNames) {
+    const message = companyForm.formState.errors[id]?.message;
+    if (typeof message === "string") companyErrors[id] = message;
+  }
+  if (logoError) companyErrors.logo = logoError;
+  const adminErrors: Errors = {};
+  for (const id of adminFieldNames) {
+    const message = adminForm.formState.errors[id]?.message;
+    if (typeof message === "string") adminErrors[id] = message;
+  }
   const municipalities =
-    states.find((s) => s.id === values.estadoEmp)?.municipalities ?? [];
+    states.find((state) => state.id === selectedState)?.municipalities ?? [];
+
+  const onCompanyValid = (values: z.output<typeof companySchema>) => {
+    if (logoError) {
+      requestAnimationFrame(() => fileInput.current?.focus());
+      return;
+    }
+    setCompanyValues(values);
+    setStep(1);
+    requestAnimationFrame(() => adminForm.setFocus("nombreAdmin"));
+  };
+  const onAdminValid = (values: z.output<typeof adminSchema>) => {
+    if (
+      !hydrated ||
+      !companyValues ||
+      registrationMutation.isPending
+    ) {
+      return;
+    }
+    setSuccess(false);
+    setRequestError("");
+    companyForm.clearErrors();
+    adminForm.clearErrors();
+    registrationMutation.mutate({
+      values: { ...companyValues, ...values },
+      selectedLogo: logo,
+      version: logoVersion.current,
+    });
+  };
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    if (
+      pending.current ||
+      (step === 1 && registrationMutation.isPending)
+    ) {
+      event.preventDefault();
+      return;
+    }
+    const handle =
+      step === 0
+        ? companyForm.handleSubmit(onCompanyValid)
+        : adminForm.handleSubmit(onAdminValid);
+    void handle(event);
+  };
+
   return (
     <>
       <div className="form-heading">
@@ -670,29 +874,34 @@ export function RegistrationForm() {
               {requestError}
             </Alert>
           )}
-          {submitted && <ErrorSummary errors={errors} />}
+          {step === 0 && companyForm.formState.isSubmitted && (
+            <ErrorSummary errors={companyErrors} />
+          )}
+          {step === 1 && adminForm.formState.isSubmitted && (
+            <ErrorSummary errors={adminErrors} />
+          )}
           {step === 0 ? (
             <div className="step-content" key="company">
               <div className="form-grid grid grid-cols-1 gap-x-[17px] min-[541px]:grid-cols-2">
                 <div className="col-span-full">
-                  {field("razonSocial", {
+                  {companyField("razonSocial", {
                     placeholder: "Nombre legal de tu empresa",
                     autoComplete: "organization",
                   })}
                 </div>
-                {field("correoEmp", {
+                {companyField("correoEmp", {
                   type: "email",
                   placeholder: "contacto@empresa.com",
                   autoComplete: "email",
                 })}
-                {field("rfc", {
+                {companyField("rfc", {
                   placeholder: "12 o 13 caracteres",
                   hint: "Se comprueba el formato, no el registro ante el SAT.",
                 })}
                 <div className="col-span-full">
-                  {field("giro", { placeholder: "Ej. Consultoría ambiental" })}
+                  {companyField("giro", { placeholder: "Ej. Consultoría ambiental" })}
                 </div>
-                {field("estadoEmp", {
+                {companyField("estadoEmp", {
                   children: (
                     <>
                       <option value="">Selecciona un estado</option>
@@ -704,12 +913,12 @@ export function RegistrationForm() {
                     </>
                   ),
                 })}
-                {field("municipioEmp", {
-                  disabled: !values.estadoEmp,
+                {companyField("municipioEmp", {
+                  disabled: !selectedState,
                   children: (
                     <>
                       <option value="">
-                        {values.estadoEmp
+                        {selectedState
                           ? "Selecciona un municipio"
                           : "Primero elige un estado"}
                       </option>
@@ -779,24 +988,24 @@ export function RegistrationForm() {
             </div>
           ) : (
             <div className="step-content" key="admin">
-              {field("nombreAdmin", {
+              {adminField("nombreAdmin", {
                 placeholder: "Tu nombre completo",
                 autoComplete: "name",
               })}
-              {field("correoAdmin", {
+              {adminField("correoAdmin", {
                 type: "email",
                 placeholder: "nombre@empresa.com",
                 autoComplete: "username",
               })}
-              {field("contraseniaAdmin", {
+              {adminField("contraseniaAdmin", {
                 type: "password",
                 placeholder: "Ingresa una contraseña",
                 autoComplete: "new-password",
                 hint: "Usa una contraseña de al menos 15 caracteres.",
                 describedBy: "password-strength",
               })}
-              <PasswordStrength value={values.contraseniaAdmin} />
-              {field("confirmarContrasenia", {
+              <PasswordStrength value={password} />
+              {adminField("confirmarContrasenia", {
                 type: "password",
                 placeholder: "Escríbela una vez más",
                 autoComplete: "new-password",
@@ -813,7 +1022,6 @@ export function RegistrationForm() {
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setStep(0);
-                  setSubmitted(false);
                   setSuccess(false);
                 }}
               >

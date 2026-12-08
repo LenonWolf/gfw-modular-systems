@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient } from "./query-test-utils";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), fetch: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -177,7 +178,7 @@ it("señala el campo cuando la contraseña es igual a la actual sin pedir otro c
 });
 
 it("Log-In ofrece el enlace de recuperacion y muestra el aviso tras restablecer", () => {
-  const { rerender } = render(<LoginForm />);
+  const { rerender } = renderWithQueryClient(<LoginForm />);
   const enlace = screen.getByRole("link", { name: "¿Olvidaste tu contraseña?" });
   expect(enlace.getAttribute("href")).toBe("/recuperar-contrasena");
   expect(screen.queryByText("Contraseña actualizada")).toBeNull();

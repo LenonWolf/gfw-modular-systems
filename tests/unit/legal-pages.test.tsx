@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { renderWithQueryClient } from "./query-test-utils";
 
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: { children: React.ReactNode; href: string }) => (
@@ -110,7 +111,7 @@ it("los enlaces legales de los pies miden al menos 44 px de alto", () => {
 it("Sign-Up muestra el aviso de aceptacion solo en el paso de la cuenta, con enlaces en pestaña nueva", async () => {
   const { RegistrationForm } = await import("@/components/onboarding/forms");
   const { fireEvent } = await import("@testing-library/react");
-  render(<RegistrationForm />);
+  renderWithQueryClient(<RegistrationForm />);
   expect(screen.queryByText(/Al crear tu cuenta aceptas/)).toBeNull();
 
   const cambiar = (etiqueta: string, valor: string) =>
