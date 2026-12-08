@@ -1228,7 +1228,7 @@ describe("Componente UI AdminCrudSection", () => {
     expect(clearBtn.disabled).toBe(true);
   });
 
-  it("mueve el foco al botón 'Cancelar' al abrir el modal de baja y devuelve el foco al cancelar o confirmar", async () => {
+  it("mueve el foco al botón 'Cancelar' al abrir el modal y lo devuelve al cancelar, cerrar con Escape o confirmar", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({ ok: true, idAdmin: TARGET_ADMIN_ID }),
@@ -1256,8 +1256,18 @@ describe("Componente UI AdminCrudSection", () => {
       expect(document.activeElement).toBe(cancelBtn);
     });
 
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).toBe(deleteBtn);
+
     // 2. Al cancelar, el foco regresa al botón "Eliminar a Valeria Operación" que lo abrió
-    fireEvent.click(cancelBtn);
+    fireEvent.click(deleteBtn);
+    const cancelBtnAfterEscape = await screen.findByRole("button", {
+      name: "Cancelar",
+    });
+    fireEvent.click(cancelBtnAfterEscape);
     expect(document.activeElement).toBe(deleteBtn);
 
     // 3. Al volver a abrir y confirmar la eliminación, el foco pasa al encabezado de la lista

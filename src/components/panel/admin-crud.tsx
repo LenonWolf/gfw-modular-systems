@@ -15,6 +15,15 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import {
+  Alert,
+  Button,
+  Card,
+  Input,
+  Modal,
+  colors,
+  spacing,
+} from "@lenonwolf/scre-design-system";
 import { Icon } from "@/components/onboarding/visuals";
 import { showToast } from "@/components/ui/toast";
 import {
@@ -31,10 +40,7 @@ import {
 import { queryKeys } from "@/lib/query/query-keys";
 import { demoAdmins, type PanelAdmin } from "./panel-data";
 
-const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
-const primaryButton = "min-h-11 rounded-lg border border-forest bg-forest px-5 py-2.5 text-sm font-medium text-mint transition-colors hover:bg-deep disabled:cursor-wait disabled:border-dashed disabled:bg-sage disabled:text-deep motion-reduce:transition-none";
 const field = "mt-2 min-h-11 w-full min-w-0 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep";
-const card = "min-w-0 rounded-2xl border border-forest/35 bg-mint/30 p-5 sm:p-6";
 const small = "font-mono text-xs uppercase tracking-widest";
 
 type AdministradoresResponse = {
@@ -257,40 +263,44 @@ const AdminRow = memo(function AdminRow({
             </select>
           )}
           {isLocked && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
               disabled={writesPending}
               onClick={() => onUnlock(admin)}
-              className={control}
+              className="motion-reduce:transition-none"
               aria-label={`Desbloquear a ${admin.nombreAdmin}`}
             >
               {updatingAdminId === admin.idAdmin
                 ? "Desbloqueando…"
                 : "Desbloquear"}
-            </button>
+            </Button>
           )}
           {admin.cuentaActivada === false && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
               disabled={writesPending}
+              loading={resendingAdminId === admin.idAdmin}
               onClick={() => onResendInvitation(admin)}
-              className={control}
+              className="motion-reduce:transition-none"
               aria-label={`Reenviar invitación a ${admin.nombreAdmin}`}
             >
               {resendingAdminId === admin.idAdmin
                 ? "Reenviando…"
                 : "Reenviar invitación"}
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             type="button"
+            variant="secondary"
             disabled={writesPending}
             onClick={(event) => onDelete(admin, event.currentTarget)}
-            className={control}
+            className="motion-reduce:transition-none"
             aria-label={`Eliminar a ${admin.nombreAdmin}`}
           >
             Eliminar
-          </button>
+          </Button>
         </div>
       )}
     </li>
@@ -337,8 +347,7 @@ export function AdminCrudSection({
   const [operationError, setOperationError] = useState("");
   const [targetToDelete, setTargetToDelete] = useState<PanelAdmin | null>(null);
   const [deleteError, setDeleteError] = useState("");
-  const confirmDialog = useRef<HTMLDialogElement>(null);
-  const cancelDeleteButton = useRef<HTMLButtonElement>(null);
+  const deleteModalRef = useRef<HTMLDivElement>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -605,7 +614,6 @@ export function AdminCrudSection({
     },
     onSuccess: (_result, admin) => {
       deleteTriggerRef.current = null;
-      confirmDialog.current?.close?.();
       setTargetToDelete(null);
       listHeadingRef.current?.focus({ preventScroll: true });
       showToast({
@@ -662,7 +670,9 @@ export function AdminCrudSection({
 
   useEffect(() => {
     if (!targetToDelete) return;
-    cancelDeleteButton.current?.focus({ preventScroll: true });
+    deleteModalRef.current
+      ?.querySelector<HTMLButtonElement>("button")
+      ?.focus({ preventScroll: true });
   }, [targetToDelete]);
 
   const openDeleteModal = useCallback(
@@ -670,14 +680,12 @@ export function AdminCrudSection({
       deleteTriggerRef.current = trigger;
       setTargetToDelete(admin);
       setDeleteError("");
-      confirmDialog.current?.showModal?.();
     },
     [],
   );
 
   function closeDeleteModal() {
     if (deleteAdminMutation.isPending) return;
-    confirmDialog.current?.close?.();
     setTargetToDelete(null);
     setDeleteError("");
     const trigger = deleteTriggerRef.current;
@@ -770,10 +778,11 @@ export function AdminCrudSection({
   return (
     <div className="mt-6 grid gap-6">
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <section
-          className={card}
+        <Card
+          className="min-w-0"
           aria-labelledby="admin-list-heading"
           aria-busy={adminsQuery.isFetching || writesPending}
+          style={{ padding: spacing.lg, borderColor: colors.borderSubtle }}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -793,16 +802,14 @@ export function AdminCrudSection({
           </div>
 
           <div className="mt-5 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(150px,210px)_auto]">
-            <label className="text-sm font-medium">
-              Buscar integrante
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Nombre o correo"
-                className={field}
-              />
-            </label>
+            <Input
+              label="Buscar integrante"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Nombre o correo"
+              className="w-full min-w-0"
+            />
             <label className="text-sm font-medium">
               Filtrar por rol
               <select
@@ -815,14 +822,15 @@ export function AdminCrudSection({
                 <option value="OPERADOR">Operador</option>
               </select>
             </label>
-            <button
+            <Button
               type="button"
+              variant="secondary"
               disabled={!hasActiveFilters}
               onClick={clearFilters}
-              className={`${control} disabled:opacity-50`}
+              className="disabled:opacity-50 motion-reduce:transition-none"
             >
               Limpiar filtros
-            </button>
+            </Button>
           </div>
 
           {!adminsQuery.isPending && (
@@ -833,24 +841,22 @@ export function AdminCrudSection({
           )}
 
           {loadError && (
-            <div className="mt-4 rounded-xl border border-forest bg-mint p-4 text-sm text-deep">
-              <p role="alert">{loadError}</p>
-              <button
+            <div className="mt-4">
+              <Alert variant="error">{loadError}</Alert>
+              <Button
                 type="button"
+                variant="secondary"
                 onClick={() => void adminsQuery.refetch()}
-                className={`${control} mt-3`}
+                className="mt-3 motion-reduce:transition-none"
               >
                 Reintentar carga
-              </button>
+              </Button>
             </div>
           )}
           {operationError && (
-            <p
-              role="alert"
-              className="mt-4 rounded-xl border border-forest bg-mint p-4 text-sm text-deep"
-            >
+            <Alert className="mt-4" variant="error">
               {operationError}
-            </p>
+            </Alert>
           )}
 
           {adminsQuery.isPending ? (
@@ -911,54 +917,56 @@ export function AdminCrudSection({
             <div role="status" className="mt-5 rounded-xl border border-dashed border-forest p-6 text-sm leading-7">
               <p>No se encontraron cuentas con esos criterios de búsqueda.</p>
               {hasActiveFilters && (
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={clearFilters}
-                  className={`${control} mt-3`}
+                  className="mt-3 motion-reduce:transition-none"
                 >
                   Restablecer búsqueda y filtros
-                </button>
+                </Button>
               )}
             </div>
           )}
-        </section>
+        </Card>
 
-        <section className={card} aria-labelledby="admin-create-heading">
+        <Card
+          className="min-w-0"
+          aria-labelledby="admin-create-heading"
+          style={{ padding: spacing.lg, borderColor: colors.borderSubtle }}
+        >
           <p className={small}>Alta de personal</p>
           <h2 id="admin-create-heading" className="mt-2 text-xl font-medium">
             Registrar nuevo integrante
           </h2>
 
           {!canManage ? (
-            <p role="status" className="mt-4 rounded-xl border border-dashed border-forest p-5 text-sm leading-7">
+            <Alert className="mt-4" variant="info">
               Tu cuenta tiene permisos de solo lectura. Solo un Administrador de empresa puede dar de alta o eliminar integrantes.
-            </p>
+            </Alert>
           ) : (
             <form onSubmit={handleCreate} noValidate className="mt-5 grid gap-4">
               {submitError && (
-                <p role="alert" className="rounded-xl border border-forest bg-mint p-3.5 text-sm font-medium text-deep">
+                <Alert variant="error">
                   {submitError}
-                </p>
+                </Alert>
               )}
               {submitSuccess && (
-                <p role="status" className="rounded-xl border border-forest bg-mint p-3.5 text-sm font-medium text-deep">
+                <Alert variant="success">
                   {submitSuccess}
-                </p>
+                </Alert>
               )}
 
               <div>
-                <label htmlFor="nuevo-admin-nombre" className="block text-sm font-medium">
-                  Nombre completo
-                </label>
-                <input
+                <Input
                   id="nuevo-admin-nombre"
+                  label="Nombre completo"
                   type="text"
                   value={nombreAdmin}
                   onChange={(e) => setNombreAdmin(e.target.value)}
                   aria-invalid={Boolean(formErrors.nombreAdmin)}
                   aria-describedby={formErrors.nombreAdmin ? "error-nuevo-admin-nombre" : undefined}
                   placeholder="Ej. Sofía Hernández"
-                  className={field}
                 />
                 {formErrors.nombreAdmin && (
                   <p id="error-nuevo-admin-nombre" role="alert" className="mt-1.5 text-xs font-medium text-deep">
@@ -968,11 +976,9 @@ export function AdminCrudSection({
               </div>
 
               <div>
-                <label htmlFor="nuevo-admin-correo" className="block text-sm font-medium">
-                  Correo electrónico
-                </label>
-                <input
+                <Input
                   id="nuevo-admin-correo"
+                  label="Correo electrónico"
                   type="email"
                   autoComplete="off"
                   value={correoAdmin}
@@ -980,7 +986,6 @@ export function AdminCrudSection({
                   aria-invalid={Boolean(formErrors.correoAdmin)}
                   aria-describedby={formErrors.correoAdmin ? "error-nuevo-admin-correo" : undefined}
                   placeholder="nombre@empresa.com"
-                  className={field}
                 />
                 {formErrors.correoAdmin && (
                   <p id="error-nuevo-admin-correo" role="alert" className="mt-1.5 text-xs font-medium text-deep">
@@ -1012,81 +1017,56 @@ export function AdminCrudSection({
                 )}
               </div>
 
-              <button
+              <Button
                 type="submit"
                 disabled={writesPending}
-                className={primaryButton}
+                loading={createAdminMutation.isPending}
               >
                 {createAdminMutation.isPending
                   ? "Enviando invitación…"
                   : "Registrar integrante"}
-              </button>
+              </Button>
             </form>
           )}
-        </section>
+        </Card>
       </div>
 
-      <dialog
-        ref={confirmDialog}
-        open={Boolean(targetToDelete)}
-        aria-labelledby="delete-admin-dialog-title"
-        onClose={() => {
-          if (!deleteAdminMutation.isPending) {
-            setTargetToDelete(null);
-            setDeleteError("");
-            const trigger = deleteTriggerRef.current;
-            deleteTriggerRef.current = null;
-            if (trigger && trigger.isConnected) {
-              trigger.focus({ preventScroll: true });
-            } else {
-              listHeadingRef.current?.focus({ preventScroll: true });
-            }
+      <div ref={deleteModalRef}>
+        <Modal
+          isOpen={Boolean(targetToDelete)}
+          onClose={closeDeleteModal}
+          onConfirm={
+            deleteAdminMutation.isPending ? undefined : handleConfirmDelete
           }
-        }}
-        className="m-auto max-w-md rounded-2xl border border-forest bg-sage p-6 text-deep backdrop:bg-deep/70"
-      >
-        {targetToDelete && (
-          <div>
+          title={targetToDelete ? `¿Eliminar a ${targetToDelete.nombreAdmin}?` : ""}
+          confirmText={
+            deleteAdminMutation.isPending
+              ? "Eliminando…"
+              : "Confirmar eliminación"
+          }
+          cancelText="Cancelar"
+          className="max-w-md"
+          aria-busy={deleteAdminMutation.isPending}
+        >
+          {targetToDelete && (
+            <div>
             <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest">
               <Icon name="shield" />
               <span>Confirmar baja</span>
             </div>
-            <h3 id="delete-admin-dialog-title" className="mt-3 text-xl font-medium">
-              ¿Eliminar a {targetToDelete.nombreAdmin}?
-            </h3>
             <p className="mt-3 text-sm leading-6">
               Esta acción revocará de inmediato el acceso de{" "}
               <strong className="break-all">{targetToDelete.correoAdmin}</strong> a la organización.
             </p>
             {deleteError && (
-              <p role="alert" className="mt-4 rounded-xl border border-forest bg-mint p-3 text-xs font-medium text-deep">
+              <Alert className="mt-4" variant="error">
                 {deleteError}
-              </p>
+              </Alert>
             )}
-            <div className="mt-6 flex flex-wrap justify-end gap-3">
-              <button
-                ref={cancelDeleteButton}
-                type="button"
-                disabled={deleteAdminMutation.isPending}
-                onClick={closeDeleteModal}
-                className={control}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={deleteAdminMutation.isPending}
-                onClick={handleConfirmDelete}
-                className={primaryButton}
-              >
-                {deleteAdminMutation.isPending
-                  ? "Eliminando…"
-                  : "Confirmar eliminación"}
-              </button>
-            </div>
           </div>
-        )}
-      </dialog>
+          )}
+        </Modal>
+      </div>
     </div>
   );
 }

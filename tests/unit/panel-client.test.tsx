@@ -116,6 +116,28 @@ it("muestra los mapas guardados en solo lectura, sus áreas reales y las puertas
   expect(screen.getByText("Esta área no tiene módulos vinculados.")).toBeTruthy();
 });
 
+it("permite cambiar el mapa desde el Dropdown con el teclado", () => {
+  const firstMap = demoResources.maps[0];
+  const secondMap = { ...firstMap, id: "second-map", name: "Segundo mapa" };
+  render(
+    <CompanyPanel
+      identity={previewIdentity}
+      resources={{ ...demoResources, maps: [firstMap, secondMap] }}
+      sessionAction={<span>Salir</span>}
+      companyLogo={<span>Logo</span>}
+      initialMapId={firstMap.id}
+    />,
+  );
+
+  const mapDropdown = screen.getByRole("combobox", { name: "Mapa guardado" });
+  fireEvent.keyDown(mapDropdown, { key: "ArrowDown" });
+  fireEvent.keyDown(mapDropdown, { key: "ArrowDown" });
+  fireEvent.keyDown(mapDropdown, { key: "Enter" });
+
+  expect(mapDropdown.textContent).toContain("Segundo mapa");
+  expect(screen.getByRole("region", { name: "Segundo mapa" })).toBeTruthy();
+});
+
 it("lista todas las áreas con descripciones completas y enlaces al área exacta", () => {
   const description = "Descripción extensa del área J. ".repeat(30);
   render(<CompanyPanel identity={previewIdentity} resources={{ ...demoResources,
