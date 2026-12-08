@@ -7,6 +7,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { Alert, Button, Input } from "@lenonwolf/scre-design-system";
 import {
   DEFAULT_MAP_SIZE,
   MAP_SIZE_MAX,
@@ -20,7 +21,6 @@ import {
 import { api, ApiError, cacheWorkspace, cachedWorkspace, deleteMap, hydrate, saveWorkspace, type CloudMap, type Workspace } from "@/lib/mapas/cloud";
 import { pointsWithinRect } from "@/lib/mapas/geometry";
 import { failure, messageFor, progress, success, type MessageContext, type UserMessage } from "@/lib/client/user-messages";
-import { StatusMessage } from "@/components/ui/status-message";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { Shape } from "@/lib/mapas/types";
 import { queryKeys } from "@/lib/query/query-keys";
@@ -254,8 +254,8 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     await queryClient.invalidateQueries({ queryKey: mapListKey });
   };
   return <section aria-label="Guardar y cargar mapas" className="map-controls">
-    <label>Nombre del mapa <input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} /></label>
-    <button type="button" disabled={!workspace || busy} onClick={() => void run(saveMap, "map-save", "Guardando el mapa…")} title="Save (Ctrl+S) · Guardar mapa" aria-keyshortcuts="Control+S Meta+S">Guardar mapa</button>
+    <label>Nombre del mapa <Input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} /></label>
+    <Button type="button" disabled={!workspace || busy} loading={busy} onClick={() => void run(saveMap, "map-save", "Guardando el mapa…")} title="Save (Ctrl+S) · Guardar mapa" aria-keyshortcuts="Control+S Meta+S">Guardar mapa</Button>
     <label>Imagen de fondo <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!workspace || busy} onChange={(e) => {
       const file = e.target.files?.[0]; e.target.value = "";
       if (!file || !workspace) return;
@@ -290,27 +290,40 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
       </p>
     )}
     {mapsQuery.hasNextPage && (
-      <button
+      <Button
         type="button"
+        variant="secondary"
+        loading={mapsQuery.isFetchingNextPage}
         aria-busy={mapsQuery.isFetchingNextPage}
         disabled={!workspace || busy || mapsQuery.isFetchingNextPage}
         onClick={() => void mapsQuery.fetchNextPage()}
       >
         {mapsQuery.isFetchingNextPage ? "Cargando mapas…" : "Cargar más mapas"}
-      </button>
+      </Button>
     )}
     <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("load")}>Cargar</button>
     <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("delete")}>Eliminar</button>
-    <StatusMessage message={message} className="map-feedback">
-      {loadFailed && <button type="button" className="map-feedback-action" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</button>}
-      {!loadFailed && message.tone === "error" && message.action === "retry" && <button type="button" className="map-feedback-action" disabled={busy} onClick={retry}>Reintentar</button>}
+    <Alert
+      className="map-feedback"
+      variant={
+        message.tone === "error"
+          ? "error"
+          : message.tone === "success"
+            ? "success"
+            : "info"
+      }
+    >
+      {message.text}
+      {loadFailed && <Button type="button" variant="secondary" className="map-feedback-action" disabled={loading || busy} onClick={() => void initialize()}>Reintentar carga</Button>}
+      {!loadFailed && message.tone === "error" && message.action === "retry" && <Button type="button" variant="secondary" className="map-feedback-action" disabled={busy} onClick={retry}>Reintentar</Button>}
       {needsLogin && <a href="/iniciar-sesion" className="map-feedback-action">Iniciar sesión</a>}
-    </StatusMessage>
-    {mapsQuery.isError && (
-      <StatusMessage message={listErrorMessage} className="map-feedback">
+    </Alert>
+    {mapsQuery.isError && listErrorMessage && (
+      <Alert className="map-feedback" variant="error">
+        {listErrorMessage.text}
         {listNeedsLogin && <a href="/iniciar-sesion" className="map-feedback-action">Iniciar sesión</a>}
-        <button type="button" className="map-feedback-action" disabled={mapsQuery.isFetching || busy} onClick={() => void mapsQuery.refetch()}>Reintentar lista</button>
-      </StatusMessage>
+        <Button type="button" variant="secondary" className="map-feedback-action" disabled={mapsQuery.isFetching || busy} onClick={() => void mapsQuery.refetch()}>Reintentar lista</Button>
+      </Alert>
     )}
     <ConfirmDialog open={confirming === "new"} title="¿Crear un mapa nuevo?" description="Los cambios sin guardar del mapa actual se descartarán. Guarda el mapa antes si quieres conservarlos."
       confirmLabel="Crear mapa nuevo" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); startNewMap(); }} />

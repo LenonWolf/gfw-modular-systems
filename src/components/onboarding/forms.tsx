@@ -17,6 +17,7 @@ import {
   type Errors,
   type Registration,
 } from "@/lib/validation/onboarding";
+import { Alert, Button, Input } from "@lenonwolf/scre-design-system";
 import { validateLogo } from "@/lib/validation/logo";
 import { Icon } from "./visuals";
 import { PasswordStrength } from "./password-strength";
@@ -121,13 +122,14 @@ export function Field({
             {children}
           </select>
         ) : (
-          <input
+          <Input
             {...props}
             type={type === "password" && visible ? "text" : type}
             autoComplete={autoComplete}
             spellCheck={false}
             placeholder={placeholder}
             onChange={(e) => onChange(e.target.value)}
+            style={type === "password" ? { paddingRight: "75px" } : undefined}
           />
         )}
         {type === "password" && (
@@ -216,20 +218,23 @@ function FormNote() {
 
 function Result({ registration = false }: { registration?: boolean }) {
   return (
-    <div className="success-result" role="status">
-      <span className="success-icon">
-        <Icon name="check" />
-      </span>
-      <div>
-        <strong>{registration ? "Empresa y cuenta creadas" : "Sesión iniciada"}</strong>
-        <p>
-          {registration
-            ? "Ya puedes iniciar sesión con tu cuenta de administrador."
-            : "Tu cuenta está lista."}
-        </p>
-        {registration && <Link href="/iniciar-sesion" className="mt-3 inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4">Ir a iniciar sesión</Link>}
-      </div>
-    </div>
+    <Alert
+      className="mt-5"
+      variant="success"
+      title={registration ? "Empresa y cuenta creadas" : "Sesión iniciada"}
+    >
+      {registration
+        ? "Ya puedes iniciar sesión con tu cuenta de administrador. "
+        : "Tu cuenta está lista."}
+      {registration && (
+        <Link
+          href="/iniciar-sesion"
+          className="inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4"
+        >
+          Ir a iniciar sesión
+        </Link>
+      )}
+    </Alert>
   );
 }
 
@@ -323,12 +328,15 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
         <fieldset disabled={!hydrated || busy} className="form-fields m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">Acceso del administrador</legend>
           {passwordReset && !requestError && (
-            <div className="success-result" role="status">
-              <span className="success-icon"><Icon name="check" /></span>
-              <div><strong>Contraseña actualizada</strong><p>Inicia sesión con tu nueva contraseña.</p></div>
-            </div>
+            <Alert className="mb-4" variant="success" title="Contraseña actualizada">
+              Inicia sesión con tu nueva contraseña.
+            </Alert>
           )}
-          {requestError && <p className="error-summary" role="alert">{requestError}</p>}
+          {requestError && (
+            <Alert className="error-summary" variant="error">
+              {requestError}
+            </Alert>
+          )}
           {submitted && <ErrorSummary errors={errors} />}
           <Field
             id="correoAdmin"
@@ -356,13 +364,20 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
           >
             ¿Olvidaste tu contraseña?
           </Link>
-          <button
+          <Button
             className="button submit-button"
             type="submit"
             disabled={!hydrated || busy}
+            loading={busy}
+            style={{
+              width: "100%",
+              minHeight: "48px",
+              fontSize: "12px",
+              padding: "12px 20px",
+            }}
           >
             {busy ? "Iniciando sesión…" : "Iniciar sesión"} <Icon name="arrow" />
-          </button>
+          </Button>
         </fieldset>
       </form>
       {success && <Result />}
@@ -650,7 +665,11 @@ export function RegistrationForm() {
               ? "Todos los campos son obligatorios, excepto el logo."
               : "Serás el administrador principal de tu empresa. Todos los campos son obligatorios."}
           </p>
-          {requestError && <p className="error-summary" role="alert">{requestError}</p>}
+          {requestError && (
+            <Alert className="error-summary" variant="error">
+              {requestError}
+            </Alert>
+          )}
           {submitted && <ErrorSummary errors={errors} />}
           {step === 0 ? (
             <div className="step-content" key="company">
@@ -747,15 +766,14 @@ export function RegistrationForm() {
                   )}
                 </div>
                 {busy && (
-                  <p role="status" className="field-hint">
+                  <Alert className="field-hint" variant="info">
                     Validando imagen…
-                  </p>
+                  </Alert>
                 )}
                 {logoError && (
-                  <p id="logo-error" className="field-error" role="alert">
-                    <span aria-hidden="true">!</span>
+                  <Alert id="logo-error" className="field-error" variant="error">
                     {logoError}
-                  </p>
+                  </Alert>
                 )}
               </div>
             </div>
@@ -802,10 +820,17 @@ export function RegistrationForm() {
                 <Icon name="back" /> Atrás
               </button>
             )}
-            <button
+            <Button
               className="button submit-button"
               type="submit"
               disabled={!hydrated || busy || success}
+              loading={busy}
+              style={{
+                width: "100%",
+                minHeight: "48px",
+                fontSize: "12px",
+                padding: "12px 20px",
+              }}
             >
               {busy
                 ? (sending ? "Registrando…" : "Validando…")
@@ -813,7 +838,7 @@ export function RegistrationForm() {
                   ? "Continuar"
                   : "Crear empresa y cuenta"}
               <Icon name="arrow" />
-            </button>
+            </Button>
           </div>
         </fieldset>
       </form>

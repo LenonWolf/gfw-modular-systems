@@ -46,7 +46,8 @@ it("muestra el aviso de bloqueo y mantiene el mismo mensaje genérico ante cualq
  const messages:string[]=[];
  for (const error of ["CredentialsSignin","AccessDenied"]) {
   mocks.signIn.mockResolvedValue({ok:false,error});await enterLogin();
-  messages.push((await screen.findByRole("alert")).textContent ?? "");
+  const alert=await screen.findByRole("alert");
+  messages.push(alert.querySelector("span:not([aria-hidden='true'])")?.textContent ?? "");
   expect(screen.getByText(/después de 5 intentos fallidos el acceso se bloquea durante 15 minutos/)).toBeTruthy();
   expect(screen.getByRole("link",{name:"¿Olvidaste tu contraseña?"}).getAttribute("href")).toBe("/recuperar-contrasena");
   cleanup();
