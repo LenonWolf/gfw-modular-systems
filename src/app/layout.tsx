@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { QueryProvider } from "@/components/providers/query-provider";
 import { ToastViewport } from "@/components/ui/toast";
 import "./globals.css";
 
@@ -32,7 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <a href="#main-content" className="skip-link">
           Saltar al contenido
         </a>
-        {children}
+        <QueryProvider>{children}</QueryProvider>
         <ToastViewport />
       </body>
     </html>
