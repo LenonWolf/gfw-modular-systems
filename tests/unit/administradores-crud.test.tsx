@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 import { AppError } from "@/lib/errors";
 
 const mocks = vi.hoisted(() => ({
@@ -698,6 +699,28 @@ describe("Componente UI AdminCrudSection", () => {
     },
   ];
 
+  it("enfoca el primer campo inválido del alta y relaciona su mensaje", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <AdminCrudSection
+        currentEmail="titular@empresa.com"
+        currentRole="ADMIN_EMPRESA"
+        canManageInitial
+        initialAdmins={initialAdmins}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar integrante" }));
+
+    const nombre = screen.getByLabelText("Nombre completo");
+    expect(await screen.findByText("Escribe entre 2 y 100 caracteres.")).toBeTruthy();
+    expect(document.activeElement).toBe(nombre);
+    expect(nombre.getAttribute("aria-invalid")).toBe("true");
+    expect(nombre.getAttribute("aria-describedby")).toBe("error-nuevo-admin-nombre");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("permite crear un nuevo integrante y eliminar uno existente con confirmación previa", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -943,7 +966,9 @@ describe("Componente UI AdminCrudSection", () => {
 
     fireEvent.click(resendButton);
     await screen.findByText("Espera antes de reenviar");
-    expect(screen.getByText("Espera 60 segundos antes de reenviar.")).toBeTruthy();
+    expect(
+      screen.getByRole("alert").textContent,
+    ).toContain("Espera 60 segundos antes de reenviar.");
     dismissToast();
   });
 
@@ -1061,6 +1086,112 @@ describe("Componente UI AdminCrudSection", () => {
     dismissToast();
   });
 
+  it("muestra la creación optimista antes de que responda el servidor", async () => {
+    let resolveRequest:
+      | ((response: {
+          ok: boolean;
+          json: () => Promise<unknown>;
+        }) => void)
+      | undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AdminCrudSection
+        currentEmail="titular@empresa.com"
+        currentRole="ADMIN_EMPRESA"
+        canManageInitial
+        initialAdmins={initialAdmins}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Nombre completo"), {
+      target: { value: "Sofía Hernández" },
+    });
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), {
+      target: { value: "sofia@empresa.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar integrante" }));
+
+    expect(await screen.findByText("Sofía Hernández")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/administradores",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(
+      (screen.getByRole("button", { name: "Enviando invitación…" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    resolveRequest?.({
+      ok: true,
+      json: async () => ({
+        administrador: {
+          idAdmin: "88888888-8888-4888-8888-888888888888",
+          nombreAdmin: "Sofía Hernández",
+          correoAdmin: "sofia@empresa.com",
+          rolAdmin: "OPERADOR",
+          esEncargado: false,
+          cuentaActivada: false,
+        },
+      }),
+    });
+
+    expect(await screen.findByText(/Invitación enviada a Sofía Hernández/)).toBeTruthy();
+  });
+
+  it("revierte optimísticamente un cambio de rol cuando falla la petición", async () => {
+    let resolveRequest:
+      | ((response: {
+          ok: boolean;
+          status: number;
+          json: () => Promise<unknown>;
+        }) => void)
+      | undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AdminCrudSection
+        currentEmail="superadmin@empresa.com"
+        currentRole="SUPERADMIN"
+        canManageInitial
+        initialAdmins={initialAdmins}
+      />,
+    );
+    const roleSelect = screen.getByLabelText(
+      "Cambiar rol de Valeria Operación",
+    ) as HTMLSelectElement;
+
+    fireEvent.change(roleSelect, { target: { value: "ADMIN_EMPRESA" } });
+    await waitFor(() => {
+      expect(roleSelect.value).toBe("ADMIN_EMPRESA");
+    });
+
+    resolveRequest?.({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: "No se pudo actualizar el rol." }),
+    });
+
+    await waitFor(() => {
+      expect(roleSelect.value).toBe("OPERADOR");
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "No se pudo actualizar el rol.",
+    );
+  });
+
   it("muestra skeleton loaders mientras carga, actualiza el contador de resultados y permite limpiar filtros", async () => {
     let resolveFetch: (value: unknown) => void = () => {};
     const fetchMock = vi.fn(
@@ -1119,7 +1250,7 @@ describe("Componente UI AdminCrudSection", () => {
     expect(clearBtn.disabled).toBe(true);
   });
 
-  it("mueve el foco al botón 'Cancelar' al abrir el modal de baja y devuelve el foco al cancelar o confirmar", async () => {
+  it("mueve el foco al botón 'Cancelar' al abrir el modal y lo devuelve al cancelar, cerrar con Escape o confirmar", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({ ok: true, idAdmin: TARGET_ADMIN_ID }),
@@ -1147,8 +1278,18 @@ describe("Componente UI AdminCrudSection", () => {
       expect(document.activeElement).toBe(cancelBtn);
     });
 
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).toBe(deleteBtn);
+
     // 2. Al cancelar, el foco regresa al botón "Eliminar a Valeria Operación" que lo abrió
-    fireEvent.click(cancelBtn);
+    fireEvent.click(deleteBtn);
+    const cancelBtnAfterEscape = await screen.findByRole("button", {
+      name: "Cancelar",
+    });
+    fireEvent.click(cancelBtnAfterEscape);
     expect(document.activeElement).toBe(deleteBtn);
 
     // 3. Al volver a abrir y confirmar la eliminación, el foco pasa al encabezado de la lista

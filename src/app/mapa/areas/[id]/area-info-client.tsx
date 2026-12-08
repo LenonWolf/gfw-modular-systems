@@ -5,12 +5,16 @@ import Link from "next/link";
 import {
   useMemo,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
   type ChangeEvent,
-  type FormEvent,
 } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 import { FaArrowLeft, FaImage, FaTrashCan } from "react-icons/fa6";
 import { CompassRose } from "@/components/map/compass-rose";
 import { StatusMessage } from "@/components/ui/status-message";
@@ -28,6 +32,8 @@ import { prepareAreaImage } from "../../../../lib/mapas/area-image";
 import type { AreaRecord } from "../../../../lib/mapas/types";
 import { api, imagePath } from "../../../../lib/mapas/cloud";
 import type { SavedArea } from "@/lib/contracts/areas";
+import { queryKeys } from "@/lib/query/query-keys";
+import { areaInfoFormSchema } from "@/lib/validation/mapas";
 
 type SaveStatus = "idle" | "saving" | "saved";
 
@@ -41,6 +47,35 @@ function SavedAreaInfoClient({ areaId, mapId }: { areaId: string; mapId: string 
   const [attempt, setAttempt] = useState(0);
   const endpoint = `/api/mapas/${encodeURIComponent(mapId)}/areas/${encodeURIComponent(areaId)}`;
   const backHref = `/panel?mapa=${encodeURIComponent(mapId)}&area=${encodeURIComponent(areaId)}`;
+  const queryClient = useQueryClient();
+  const saveMutation = useMutation({
+    mutationFn: async (details: Omit<AreaDetails, "id">) => {
+      if (!record) throw new Error("La información del área aún no está disponible.");
+      const imagen = await imagePath(details.imageDataUrl);
+      const updated = await api<SavedArea>(endpoint, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre: details.name,
+          descripcion: details.description,
+          imagen,
+          version: record.version,
+        }),
+      });
+      return {
+        record: updated,
+        imageDataUrl: updated.imagen
+          ? `/api/mapas/imagen?path=${encodeURIComponent(updated.imagen)}`
+          : null,
+      };
+    },
+    onSuccess: ({ record: updated }) => setRecord(updated),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.areas.detail(mapId, areaId),
+      });
+    },
+  });
   useEffect(() => {
     let active = true;
     void api<SavedArea>(endpoint).then((data) => { if (active) { setRecord(data); setError(""); } }).catch((cause) => {
@@ -55,12 +90,8 @@ function SavedAreaInfoClient({ areaId, mapId }: { areaId: string; mapId: string 
     </StatusMessage>
   </div>;
   return <AreaInfoForm area={{ id: record.idArea, name: record.nombre, description: record.descripcion, imageDataUrl: record.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(record.imagen)}` : null }}
-    backHref={backHref} onSave={async (details) => {
-      const imagen = await imagePath(details.imageDataUrl);
-      const updated = await api<SavedArea>(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: details.name, descripcion: details.description, imagen, version: record.version }) });
-      setRecord(updated);
-      return updated.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(updated.imagen)}` : null;
-    }} onReload={() => { setRecord(null); setError(""); setAttempt((n) => n + 1); }} />;
+    backHref={backHref} onSave={async (details) => (await saveMutation.mutateAsync(details)).imageDataUrl}
+    onReload={() => { setRecord(null); setError(""); setAttempt((n) => n + 1); }} />;
 }
 
 function LocalAreaInfoClient({ areaId }: { areaId: string }) {
@@ -113,17 +144,43 @@ function LocalAreaInfoClient({ areaId }: { areaId: string }) {
 
 type AreaDetails = Pick<AreaRecord, "id" | "name" | "description" | "imageDataUrl">;
 function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: AreaDetails; backHref?: string; onSave?: (details: Omit<AreaDetails, "id">) => Promise<string | null>; onReload?: () => void }) {
-  const [name, setName] = useState(area.name);
-  const [description, setDescription] = useState(area.description);
-  const [imageDataUrl, setImageDataUrl] = useState(area.imageDataUrl);
+  const {
+    control,
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    formState: { errors },
+  } = useForm<z.infer<typeof areaInfoFormSchema>>({
+    resolver: zodResolver(areaInfoFormSchema),
+    defaultValues: {
+      name: area.name,
+      description: area.description,
+      imageDataUrl: area.imageDataUrl,
+    },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const name = useWatch({ control, name: "name" }) ?? "";
+  const description = useWatch({ control, name: "description" }) ?? "";
+  const imageDataUrl = useWatch({ control, name: "imageDataUrl" }) ?? null;
+  const nameField = register("name");
+  const descriptionField = register("description");
+  const nameErrorId = useId();
+  const descriptionErrorId = useId();
   const [status, setStatus] = useState<SaveStatus>("idle");
-  const [nameError, setNameError] = useState("");
   const [error, setError] = useState("");
-  const nameInputRef = useRef<HTMLInputElement>(null);
   const [imageError, setImageError] = useState("");
   const [preparingImage, setPreparingImage] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    reset({
+      name: area.name,
+      description: area.description,
+      imageDataUrl: area.imageDataUrl,
+    });
+  }, [area.id, area.name, area.description, area.imageDataUrl, reset]);
 
   const handleImageChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -134,7 +191,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
     setPreparingImage(true);
     setStatus("idle");
     try {
-      setImageDataUrl(await prepareAreaImage(file));
+      setValue("imageDataUrl", await prepareAreaImage(file), { shouldDirty: true });
     } catch (cause) {
       setImageError(
         cause instanceof Error
@@ -146,26 +203,22 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
     }
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (status === "saving" || preparingImage) return;
+  const submit = handleSubmit(async (values) => {
+    if (preparingImage) return;
 
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setNameError("Escribe un nombre para el área. Por ejemplo, el nombre con el que la identifican tus visitantes.");
-      setError("");
-      setStatus("idle");
-      nameInputRef.current?.focus();
-      return;
-    }
-
-    setNameError("");
+    const trimmedName = values.name;
+    const trimmedDescription = values.description.trim();
     setError("");
     setStatus("saving");
     if (onSave) {
       try {
-        const savedImage = await onSave({ name: trimmedName, description: description.trim(), imageDataUrl });
-        setImageDataUrl(savedImage); setName(trimmedName); setDescription(description.trim()); setStatus("saved");
+        const savedImage = await onSave({ name: trimmedName, description: trimmedDescription, imageDataUrl });
+        reset({
+          name: trimmedName,
+          description: trimmedDescription,
+          imageDataUrl: savedImage,
+        });
+        setStatus("saved");
       } catch (cause) {
         setError(messageFor(cause, "area-save").text); setStatus("idle");
       }
@@ -173,7 +226,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
     }
     const result = updateAreaDetails(area.id, {
       name: trimmedName,
-      description: description.trim(),
+      description: trimmedDescription,
       imageDataUrl,
     });
 
@@ -183,10 +236,13 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
       return;
     }
 
-    setName(trimmedName);
-    setDescription(description.trim());
+    reset({
+      name: trimmedName,
+      description: trimmedDescription,
+      imageDataUrl,
+    });
     setStatus("saved");
-  };
+  });
 
   return (
     <div className="mx-auto max-w-5xl px-5 py-7 sm:px-8 sm:py-10">
@@ -238,7 +294,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
                 type="button"
                 disabled={status === "saving" || preparingImage}
                 onClick={() => {
-                  setImageDataUrl(null);
+                  setValue("imageDataUrl", null, { shouldDirty: true });
                   setStatus("idle");
                 }}
                 className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-forest px-4 py-2 text-sm font-medium transition-colors hover:bg-mint motion-reduce:transition-none"
@@ -267,7 +323,8 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
         </section>
 
         <form
-          onSubmit={handleSubmit}
+          noValidate
+          onSubmit={submit}
           className="rounded-2xl border border-forest/35 bg-mint/30 p-5 sm:p-6"
         >
           <p className="font-mono text-xs uppercase tracking-widest">
@@ -280,46 +337,53 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
           <label className="mt-6 block text-sm font-medium">
             Nombre del área
             <input
-              ref={nameInputRef}
+              {...nameField}
               type="text"
               value={name}
               disabled={status === "saving" || preparingImage}
               onChange={(event) => {
-                setName(event.target.value);
+                nameField.onChange(event);
                 setStatus("idle");
-                setNameError("");
                 setError("");
               }}
-              required
               maxLength={AREA_NAME_MAX_LENGTH}
-              aria-invalid={Boolean(nameError)}
-              aria-describedby={nameError ? "area-info-name-error" : undefined}
-              className={`mt-2 min-h-11 w-full rounded-lg border bg-sage px-3 py-2 text-sm text-deep ${nameError ? "border-2 border-error-border" : "border-forest"}`}
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? nameErrorId : undefined}
+              className={`mt-2 min-h-11 w-full rounded-lg border bg-sage px-3 py-2 text-sm text-deep ${errors.name ? "border-2 border-error-border" : "border-forest"}`}
               placeholder="Ej. Recepción"
             />
           </label>
-          {nameError && (
-            <p id="area-info-name-error" className="field-error" role="alert">
+          {errors.name?.message && (
+            <p id={nameErrorId} className="field-error" role="alert">
               <span aria-hidden="true">!</span>
-              {nameError}
+              {errors.name.message}
             </p>
           )}
 
           <label className="mt-5 block text-sm font-medium">
             Descripción
             <textarea
+              {...descriptionField}
               value={description}
               disabled={status === "saving"}
               onChange={(event) => {
-                setDescription(event.target.value);
+                descriptionField.onChange(event);
                 setStatus("idle");
               }}
               maxLength={AREA_DESCRIPTION_MAX_LENGTH}
               rows={7}
+              aria-invalid={Boolean(errors.description)}
+              aria-describedby={errors.description ? descriptionErrorId : undefined}
               className="mt-2 w-full resize-y rounded-lg border border-forest bg-sage px-3 py-3 text-sm leading-6 text-deep"
               placeholder="Describe la información relevante de esta área del recinto."
             />
           </label>
+          {errors.description?.message && (
+            <p id={descriptionErrorId} className="field-error" role="alert">
+              <span aria-hidden="true">!</span>
+              {errors.description.message}
+            </p>
+          )}
           <p className="mt-2 text-right text-xs">
             {description.length}/{AREA_DESCRIPTION_MAX_LENGTH}
           </p>

@@ -1,5 +1,35 @@
 import { z } from "zod";
 import { DEFAULT_MAP_SIZE, MAP_SIZE_MAX, MAP_SIZE_MIN } from "@/lib/mapas/size";
+import { MIN_RESIZE_SIZE } from "@/lib/mapas/resize";
+
+const areaNameInputSchema = z.string()
+  .trim()
+  .min(1, "Escribe un nombre para el área. Por ejemplo, el nombre con el que la identifican tus visitantes.")
+  .max(100, "El nombre del área no puede superar los 100 caracteres.");
+
+export const areaInfoFormSchema = z.object({
+  name: areaNameInputSchema,
+  description: z.string().max(2000, "La descripción no puede superar los 2000 caracteres."),
+  imageDataUrl: z.string().nullable(),
+}).strict();
+
+export const mapAreaNameFormSchema = z.object({
+  name: areaNameInputSchema,
+}).strict();
+
+const selectionDimensionSchema = (label: string) => z.string()
+  .trim()
+  .min(1, `Escribe el ${label} de la selección.`)
+  .regex(/^\d+$/, `El ${label} debe ser un número entero.`)
+  .refine(
+    (value) => Number.isSafeInteger(Number(value)) && Number(value) >= MIN_RESIZE_SIZE,
+    `El ${label} debe ser de al menos ${MIN_RESIZE_SIZE} px.`,
+  );
+
+export const selectionSizeSchema = z.object({
+  width: selectionDimensionSchema("ancho"),
+  height: selectionDimensionSchema("alto"),
+}).strict();
 
 // Rutas relativas de almacenamiento; las imágenes se cargan por separado.
 const imagen = z.string().max(512).regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)+$/).refine((v) => !v.split("/").includes("..")).nullable().default(null);

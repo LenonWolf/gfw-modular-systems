@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 
 const mocks = vi.hoisted(() => ({ replace: vi.fn(), fetch: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -79,6 +80,34 @@ it("verifica la invitación, activa la cuenta y redirige al inicio de sesión", 
     confirmarContrasenia: "GfwAccesoSeguro2026!",
   });
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/iniciar-sesion"));
+});
+
+it("valida la coincidencia con Zod antes de enviar y enfoca el primer campo inválido", async () => {
+  mocks.fetch.mockImplementationOnce(() =>
+    respuesta(200, {
+      valido: true,
+      nombreAdmin: "Valeria Operación",
+      empresa: "Empresa Demo",
+    }),
+  );
+  render(<ActivarCuentaForm token="token-invitacion" />);
+  await screen.findByText(/Hola Valeria Operación/);
+
+  fireEvent.change(screen.getByLabelText("Nueva contraseña"), {
+    target: { value: "GfwAccesoSeguro2026!" },
+  });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: "Otra frase segura 2026!" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Activar cuenta" }));
+
+  expect(
+    (await screen.findAllByText("Las contraseñas no coinciden.")).length,
+  ).toBeGreaterThan(0);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(
+    screen.getByLabelText("Confirmar contraseña"),
+  );
 });
 
 it("muestra un estado claro y enlaces de ayuda cuando la invitación no es válida", async () => {

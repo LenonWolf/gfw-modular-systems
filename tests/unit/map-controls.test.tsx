@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 import MapControls from "@/components/map/map-controls";
 import { ApiError } from "@/lib/mapas/cloud";
 import { DEFAULT_MAP_SIZE } from "@/lib/mapas/size";
@@ -38,11 +39,14 @@ it("usa el propietario validado en servidor y guarda el mapa completo", async ()
   render(<MapControls owner="empresa" shapes={[]} replace={replace} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
   await screen.findByText(/Listo\. Pulsa/);
   expect(mock.api).toHaveBeenCalledTimes(1);
-  expect(mock.api).toHaveBeenCalledWith("/api/mapas");
+  expect(mock.api).toHaveBeenCalledWith("/api/mapas?pagina=1");
   fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
   await screen.findByText("Mapa guardado correctamente.");
   expect(mock.save).toHaveBeenCalledWith(expect.objectContaining({ owner: "empresa", nombre: "Mi mapa", ancho: 900, alto: 600, shapes: [] }));
   expect(replace).toHaveBeenCalled();
+  await waitFor(() =>
+    expect(mock.api).toHaveBeenNthCalledWith(2, "/api/mapas?pagina=1"),
+  );
 });
 it("permite editar y guardar aunque falle la lista de mapas", async () => {
   let listCalls = 0;
@@ -59,6 +63,39 @@ it("permite editar y guardar aunque falle la lista de mapas", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
   await screen.findByText("Mapa guardado correctamente.");
   expect(mock.save).toHaveBeenCalled();
+});
+
+it("carga la siguiente página de mapas y anuncia el total actualizado", async () => {
+  const firstPage = Array.from({ length: 50 }, (_, index) => ({
+    idMapa: `mapa-${index + 1}`,
+    nombre: `Mapa ${index + 1}`,
+  }));
+  let resolveNextPage:
+    | ((maps: { idMapa: string; nombre: string }[]) => void)
+    | undefined;
+  mock.api.mockImplementation((url: string) => {
+    if (url === "/api/mapas?pagina=1") return Promise.resolve(firstPage);
+    return new Promise((resolve) => {
+      resolveNextPage = resolve;
+    });
+  });
+  renderControls();
+
+  await screen.findByRole("option", { name: "Mapa 50" });
+  const loadMore = screen.getByRole("button", { name: "Cargar más mapas" });
+  fireEvent.click(loadMore);
+
+  await waitFor(() => {
+    expect(loadMore.getAttribute("aria-busy")).toBe("true");
+    expect((loadMore as HTMLButtonElement).disabled).toBe(true);
+  });
+  expect(screen.getByText("Cargando más mapas…")).toBeTruthy();
+
+  resolveNextPage?.([{ idMapa: "mapa-51", nombre: "Mapa 51" }]);
+  await screen.findByRole("option", { name: "Mapa 51" });
+  expect(screen.getByText("Se cargaron 51 mapas guardados.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Cargar más mapas" })).toBeNull();
+  expect(mock.api).toHaveBeenNthCalledWith(2, "/api/mapas?pagina=2");
 });
 
 it("ofrece iniciar sesión si la lista de mapas rechaza la sesión", async () => {
@@ -158,7 +195,7 @@ it("pide confirmación accesible antes de crear un mapa nuevo", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Nuevo mapa" }));
   fireEvent.click(screen.getByRole("button", { name: "Crear mapa nuevo" }));
   expect(replace).toHaveBeenCalledWith([]);
-  expect(screen.getByRole("status").textContent).toBe("Mapa nuevo, todavía sin guardar.");
+  expect(screen.getByText("Mapa nuevo, todavía sin guardar.")).toBeTruthy();
 });
 
 it("solo permite eliminar cuando hay un mapa guardado seleccionado", async () => {
@@ -178,7 +215,7 @@ it("elimina un mapa guardado tras confirmar y refresca la lista", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Eliminar mapa" }));
   await waitFor(() => expect(mock.remove).toHaveBeenCalledWith("mapa-1"));
   await screen.findByText("Mapa eliminado correctamente.");
-  expect(mock.api).toHaveBeenCalledWith("/api/mapas");
+  expect(mock.api).toHaveBeenCalledWith("/api/mapas?pagina=1");
   expect((screen.getByLabelText("Mapas guardados") as HTMLSelectElement).value).toBe("");
 });
 

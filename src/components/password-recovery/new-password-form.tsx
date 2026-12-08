@@ -1,11 +1,15 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { useState } from "react";
+import { z } from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { errorsOf, type Errors } from "@/lib/contracts/onboarding";
+import type { Errors } from "@/lib/contracts/onboarding";
 import { nuevaContraseniaSchema } from "@/lib/contracts/password-recovery";
-import { ErrorSummary, Field, focusFirst, useHydrated } from "@/components/onboarding/forms";
+import { ErrorSummary, Field, useHydrated } from "@/components/onboarding/forms";
 import { PasswordStrength } from "@/components/onboarding/password-strength";
 import { Icon } from "@/components/onboarding/visuals";
 import { RecoveryFailure, restablecer } from "@/lib/client/password-recovery";
@@ -19,76 +23,81 @@ const aCampos = (errores: Errors): Errors => {
 export function NewPasswordForm() {
   const hydrated = useHydrated();
   const router = useRouter();
-  const [values, setValues] = useState({ nuevaContrasenia: "", confirmarContrasenia: "" });
-  const [errors, setErrors] = useState<Errors>({});
-  const [submitted, setSubmitted] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [requestError, setRequestError] = useState("");
   const [reiniciar, setReiniciar] = useState(false);
-  const pendiente = useRef(false);
-
-  const validar = (v: typeof values) =>
-    aCampos(errorsOf(nuevaContraseniaSchema.safeParse({ contrasenia: v.nuevaContrasenia, confirmarContrasenia: v.confirmarContrasenia })));
-
-  function edit(id: keyof typeof values, value: string) {
-    const next = { ...values, [id]: value };
-    setValues(next);
-    if (errors[id] || (id === "nuevaContrasenia" && errors.confirmarContrasenia)) {
-      const todos = validar(next);
-      setErrors((old) => {
-        const copia = { ...old };
-        for (const clave of ["nuevaContrasenia", "confirmarContrasenia"]) {
-          delete copia[clave];
-          if (todos[clave] && (clave === id || old[clave])) copia[clave] = todos[clave];
-        }
-        return copia;
-      });
-    }
-  }
-
-  function blur(id: string) {
-    const todos = validar(values);
-    setErrors((old) => {
-      const copia = { ...old };
-      delete copia[id];
-      if (todos[id] && values[id as keyof typeof values]) copia[id] = todos[id];
-      return copia;
-    });
-  }
-
-  async function enviar(e: FormEvent) {
-    e.preventDefault();
-    if (!hydrated || pendiente.current) return;
-    const problemas = validar(values);
-    setErrors(problemas);
-    setSubmitted(true);
-    if (Object.keys(problemas).length) {
-      focusFirst(problemas);
-      return;
-    }
-    pendiente.current = true;
-    setBusy(true);
-    setRequestError("");
-    try {
-      await restablecer(values.nuevaContrasenia, values.confirmarContrasenia);
+  const form = useForm<
+    z.input<typeof nuevaContraseniaSchema>,
+    unknown,
+    z.output<typeof nuevaContraseniaSchema>
+  >({
+    resolver: zodResolver(nuevaContraseniaSchema),
+    defaultValues: { contrasenia: "", confirmarContrasenia: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const {
+    clearErrors,
+    control,
+    formState,
+    handleSubmit,
+    reset,
+    setError,
+    setValue,
+  } = form;
+  const nuevaContrasenia =
+    useWatch({ control, name: "contrasenia" }) ?? "";
+  const resetMutation = useMutation({
+    mutationFn: ({
+      contrasenia,
+      confirmarContrasenia,
+    }: z.output<typeof nuevaContraseniaSchema>) =>
+      restablecer(contrasenia, confirmarContrasenia),
+    onSuccess: () => {
+      reset({ contrasenia: "", confirmarContrasenia: "" });
       router.replace("/iniciar-sesion?recuperada=1");
-    } catch (failure) {
+    },
+    onError: (failure) => {
       const detalle = failure instanceof RecoveryFailure ? failure : null;
+      setReiniciar(detalle?.options.reiniciar === true);
       if (detalle?.options.motivo) {
         // el codigo sigue vigente: se señala el campo para corregirlo sin repetir la verificacion
-        const campos = { nuevaContrasenia: detalle.message };
-        setErrors(campos);
-        focusFirst(campos);
+        setError(
+          "contrasenia",
+          { type: "server", message: detalle.message },
+          { shouldFocus: true },
+        );
       } else {
-        setRequestError(detalle?.message ?? "El servicio no está disponible. Inténtalo más tarde.");
-        setReiniciar(detalle?.options.reiniciar === true);
+        setError("root.server", {
+          type: "server",
+          message:
+            detalle?.message ??
+            "El servicio no está disponible. Inténtalo más tarde.",
+        });
       }
-    } finally {
-      pendiente.current = false;
-      setBusy(false);
-      setValues((old) => ({ ...old, confirmarContrasenia: "" }));
-    }
+    },
+    onSettled: (_data, error) => {
+      if (error) {
+        setValue("confirmarContrasenia", "", {
+          shouldDirty: false,
+          shouldValidate: false,
+        });
+      }
+    },
+  });
+  const busy = resetMutation.isPending;
+  const requestError = formState.errors.root?.server?.message;
+  const errors: Errors = {};
+  const passwordError = formState.errors.contrasenia?.message;
+  const confirmationError = formState.errors.confirmarContrasenia?.message;
+  if (typeof passwordError === "string") errors.contrasenia = passwordError;
+  if (typeof confirmationError === "string") {
+    errors.confirmarContrasenia = confirmationError;
   }
+  const displayErrors = aCampos(errors);
+  const enviar = handleSubmit((values) => {
+    if (!hydrated || resetMutation.isPending) return;
+    clearErrors("root.server");
+    resetMutation.mutate(values);
+  });
 
   return (
     <>
@@ -102,7 +111,7 @@ export function NewPasswordForm() {
           sesiones abiertas.
         </p>
       </div>
-      <form noValidate onSubmit={enviar}>
+      <form noValidate onSubmit={enviar} aria-busy={busy}>
         <fieldset disabled={!hydrated || busy} className="form-fields m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">Nueva contraseña</legend>
           {requestError && (
@@ -115,26 +124,47 @@ export function NewPasswordForm() {
               )}
             </p>
           )}
-          {submitted && <ErrorSummary errors={errors} />}
-          <Field
-            id="nuevaContrasenia"
-            type="password"
-            value={values.nuevaContrasenia}
-            onChange={(v) => edit("nuevaContrasenia", v)}
-            onBlur={() => blur("nuevaContrasenia")}
-            error={errors.nuevaContrasenia}
-            autoComplete="new-password"
-            describedBy="password-strength"
+          {formState.isSubmitted && <ErrorSummary errors={displayErrors} />}
+          <Controller
+            control={control}
+            name="contrasenia"
+            render={({ field, fieldState }) => (
+              <Field
+                id="nuevaContrasenia"
+                type="password"
+                value={field.value}
+                onChange={(value) => {
+                  field.onChange(value);
+                  clearErrors("contrasenia");
+                  clearErrors("root.server");
+                }}
+                onBlur={field.onBlur}
+                inputRef={field.ref}
+                error={fieldState.error?.message}
+                autoComplete="new-password"
+                describedBy="password-strength"
+              />
+            )}
           />
-          <PasswordStrength value={values.nuevaContrasenia} />
-          <Field
-            id="confirmarContrasenia"
-            type="password"
-            value={values.confirmarContrasenia}
-            onChange={(v) => edit("confirmarContrasenia", v)}
-            onBlur={() => blur("confirmarContrasenia")}
-            error={errors.confirmarContrasenia}
-            autoComplete="new-password"
+          <PasswordStrength value={nuevaContrasenia} />
+          <Controller
+            control={control}
+            name="confirmarContrasenia"
+            render={({ field, fieldState }) => (
+              <Field
+                id="confirmarContrasenia"
+                type="password"
+                value={field.value}
+                onChange={(value) => {
+                  field.onChange(value);
+                  clearErrors("root.server");
+                }}
+                onBlur={field.onBlur}
+                inputRef={field.ref}
+                error={fieldState.error?.message}
+                autoComplete="new-password"
+              />
+            )}
           />
           <button className="button submit-button" type="submit" disabled={!hydrated || busy}>
             {busy ? "Guardando…" : "Guardar contraseña"} <Icon name="arrow" />

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 const mocks = vi.hoisted(()=>({signIn:vi.fn(),getSession:vi.fn(),signOut:vi.fn(),replace:vi.fn(),refresh:vi.fn()}));
 vi.mock("next-auth/react",()=>({signIn:mocks.signIn,getSession:mocks.getSession,signOut:mocks.signOut}));
 vi.mock("next/navigation",()=>({useRouter:()=>({replace:mocks.replace,refresh:mocks.refresh})}));
@@ -14,6 +15,7 @@ async function enterLogin() {
  fireEvent.change(screen.getByLabelText("Correo del administrador"),{target:{value:"qa@example.com"}});
  fireEvent.change(screen.getByLabelText("Contraseña",{exact:true}),{target:{value:"existing-password"}});
  fireEvent.click(screen.getByRole("button",{name:"Iniciar sesión"}));
+ await waitFor(()=>expect(mocks.signIn).toHaveBeenCalled());
 }
 it("opens the panel after credentials are confirmed without an extra session request",async()=>{
  await enterLogin();await waitFor(()=>expect(mocks.replace).toHaveBeenCalledWith("/panel"));
@@ -38,6 +40,7 @@ it("reports an unconfirmed registration failure and clears its password",async()
  const change=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label,{exact:true}),{target:{value}});
  change("Razón social","Empresa QA");change("Correo empresarial","company@example.com");change("RFC","ABC200101AB1");change("Giro de la empresa","Consultoría");change("Estado","16");change("Municipio o alcaldía","16053");
  fireEvent.click(screen.getByRole("button",{name:"Continuar"}));
+ await screen.findByLabelText("Nombre completo");
  change("Nombre completo","Admin QA");change("Correo del administrador","qa@example.com");change("Contraseña","Una frase de prueba 1!");change("Confirmar contraseña","Una frase de prueba 1!");
  fireEvent.click(screen.getByRole("button",{name:"Crear empresa y cuenta"}));
  await screen.findByText(/No pudimos confirmar el resultado/);expect((screen.getByLabelText("Contraseña",{exact:true}) as HTMLInputElement).value).toBe("");expect(mocks.replace).not.toHaveBeenCalled();
@@ -46,7 +49,8 @@ it("muestra el aviso de bloqueo y mantiene el mismo mensaje genérico ante cualq
  const messages:string[]=[];
  for (const error of ["CredentialsSignin","AccessDenied"]) {
   mocks.signIn.mockResolvedValue({ok:false,error});await enterLogin();
-  messages.push((await screen.findByRole("alert")).textContent ?? "");
+  const alert=await screen.findByRole("alert");
+  messages.push(alert.querySelector("span:not([aria-hidden='true'])")?.textContent ?? "");
   expect(screen.getByText(/después de 5 intentos fallidos el acceso se bloquea durante 15 minutos/)).toBeTruthy();
   expect(screen.getByRole("link",{name:"¿Olvidaste tu contraseña?"}).getAttribute("href")).toBe("/recuperar-contrasena");
   cleanup();

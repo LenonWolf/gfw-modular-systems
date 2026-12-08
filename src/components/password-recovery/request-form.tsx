@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { emailSchema } from "@/lib/contracts/onboarding";
+import { solicitarCorreoRecuperacionSchema } from "@/lib/contracts/password-recovery";
 import { Field, useHydrated } from "@/components/onboarding/forms";
 import { Icon } from "@/components/onboarding/visuals";
 import { RecoveryFailure, solicitarCodigo } from "@/lib/client/password-recovery";
@@ -11,37 +14,50 @@ import { RecoveryFailure, solicitarCodigo } from "@/lib/client/password-recovery
 export function RequestForm() {
   const hydrated = useHydrated();
   const router = useRouter();
-  const [correo, setCorreo] = useState("");
-  const [error, setError] = useState("");
-  const [requestError, setRequestError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const validar = (valor: string) =>
-    valor.trim()
-      ? emailSchema.safeParse(valor).success
-        ? ""
-        : "Revisa tu correo. Por ejemplo: nombre@empresa.com."
-      : "Ingresa el correo de tu cuenta.";
-
-  async function enviar(e: FormEvent) {
-    e.preventDefault();
-    if (!hydrated || busy) return;
-    const problema = validar(correo);
-    setError(problema);
-    if (problema) {
-      requestAnimationFrame(() => document.getElementById("correoRecuperacion")?.focus());
-      return;
-    }
-    setBusy(true);
-    setRequestError("");
-    try {
-      await solicitarCodigo(correo.trim());
+  const form = useForm<
+    z.input<typeof solicitarCorreoRecuperacionSchema>,
+    unknown,
+    z.output<typeof solicitarCorreoRecuperacionSchema>
+  >({
+    resolver: zodResolver(solicitarCorreoRecuperacionSchema),
+    defaultValues: { correoAdmin: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const {
+    clearErrors,
+    control,
+    formState,
+    handleSubmit,
+    reset,
+    setError,
+  } = form;
+  const requestMutation = useMutation({
+    mutationFn: ({
+      correoAdmin,
+    }: z.output<typeof solicitarCorreoRecuperacionSchema>) =>
+      solicitarCodigo(correoAdmin),
+    onSuccess: () => {
+      reset({ correoAdmin: "" });
       router.push("/recuperar-contrasena/verificar");
-    } catch (failure) {
-      setRequestError(failure instanceof RecoveryFailure ? failure.message : "El servicio no está disponible. Inténtalo más tarde.");
-      setBusy(false);
-    }
-  }
+    },
+    onError: (failure) => {
+      setError("root.server", {
+        type: "server",
+        message:
+          failure instanceof RecoveryFailure
+            ? failure.message
+            : "El servicio no está disponible. Inténtalo más tarde.",
+      });
+    },
+  });
+  const busy = requestMutation.isPending;
+  const requestError = formState.errors.root?.server?.message;
+  const enviar = handleSubmit((values) => {
+    if (!hydrated || requestMutation.isPending) return;
+    clearErrors("root.server");
+    requestMutation.mutate(values);
+  });
 
   return (
     <>
@@ -55,7 +71,7 @@ export function RequestForm() {
           crear una contraseña nueva.
         </p>
       </div>
-      <form noValidate onSubmit={enviar}>
+      <form noValidate onSubmit={enviar} aria-busy={busy}>
         <fieldset disabled={!hydrated || busy} className="form-fields m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">Recuperar contraseña</legend>
           {requestError && (
@@ -63,18 +79,25 @@ export function RequestForm() {
               {requestError}
             </p>
           )}
-          <Field
-            id="correoRecuperacion"
-            type="email"
-            value={correo}
-            onChange={(v) => {
-              setCorreo(v);
-              if (error) setError(validar(v));
-            }}
-            onBlur={() => setError(correo ? validar(correo) : "")}
-            error={error}
-            placeholder="nombre@empresa.com"
-            autoComplete="username"
+          <Controller
+            control={control}
+            name="correoAdmin"
+            render={({ field, fieldState }) => (
+              <Field
+                id="correoRecuperacion"
+                type="email"
+                value={field.value}
+                onChange={(value) => {
+                  field.onChange(value);
+                  clearErrors("root.server");
+                }}
+                onBlur={field.onBlur}
+                inputRef={field.ref}
+                error={fieldState.error?.message}
+                placeholder="nombre@empresa.com"
+                autoComplete="username"
+              />
+            )}
           />
           <button className="button submit-button" type="submit" disabled={!hydrated || busy}>
             {busy ? "Enviando código…" : "Enviar código"} <Icon name="arrow" />
