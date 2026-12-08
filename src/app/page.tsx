@@ -3,7 +3,7 @@ import { LegalLinks } from "@/components/legal/legal-links";
 import { Brand, Icon, TerritorialPerspective3D } from "@/components/onboarding/visuals";
 export default function Home() {
   return (
-    <div className="welcome">
+    <div className="welcome flex min-h-screen flex-col">
       <header className="site-header">
         <Brand />
         <nav aria-label="Navegación principal">
@@ -15,7 +15,7 @@ export default function Home() {
           </Link>
         </nav>
       </header>
-      <main id="main-content">
+      <main id="main-content" className="flex-1">
         <section className="hero">
           <div className="hero-copy reveal">
             <span className="eyebrow">
@@ -101,7 +101,7 @@ export default function Home() {
           </article>
         </section>
       </main>
-      <footer className="site-footer">
+      <footer className="site-footer mt-auto">
         <span>© 2026 SCRE Sistema Modular</span>
         <LegalLinks />
         <span>TECNOLOGÍA CON PERSPECTIVA.</span>

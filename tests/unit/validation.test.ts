@@ -22,6 +22,34 @@ describe("Catálogo geográfico", () => {
     expect(companySchema.safeParse({ ...company, estadoEmp: "99" }).success).toBe(false);
     expect(companySchema.safeParse({ ...company, municipioEmp: "16999" }).success).toBe(false);
   });
+  it("only validates the municipality after a state is selected", () => {
+    const withoutState = companySchema.safeParse({
+      ...company,
+      estadoEmp: "",
+      municipioEmp: "",
+    });
+    expect(withoutState.success).toBe(false);
+    if (!withoutState.success) {
+      expect(
+        withoutState.error.issues.some(
+          (issue) => issue.path[0] === "municipioEmp",
+        ),
+      ).toBe(false);
+    }
+
+    const withoutMunicipality = companySchema.safeParse({
+      ...company,
+      municipioEmp: "",
+    });
+    expect(withoutMunicipality.success).toBe(false);
+    if (!withoutMunicipality.success) {
+      expect(
+        withoutMunicipality.error.issues.some(
+          (issue) => issue.path[0] === "municipioEmp",
+        ),
+      ).toBe(true);
+    }
+  });
 });
 describe("Text and email", () => {
   it.each([2, 150])("accepts company name boundary %i", (n) => expect(companySchema.safeParse({ ...company, razonSocial: "Á".repeat(n) }).success).toBe(true));

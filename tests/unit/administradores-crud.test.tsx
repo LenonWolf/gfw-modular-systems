@@ -790,7 +790,10 @@ describe("Componente UI AdminCrudSection", () => {
       json: async () => ({ ok: true, idAdmin: TARGET_ADMIN_ID }),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar a Valeria Operación" }));
+    const deleteButton = screen.getByRole("button", { name: "Eliminar a Valeria Operación" }) as HTMLButtonElement;
+    expect(deleteButton.style.border).toBe("1px solid var(--error-border)");
+    expect(deleteButton.style.color).toBe("var(--error-text)");
+    fireEvent.click(deleteButton);
     expect(screen.getByText(/¿Eliminar a Valeria Operación\?/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Confirmar eliminación" }));

@@ -142,10 +142,13 @@ export function NewPasswordForm() {
                 inputRef={field.ref}
                 error={fieldState.error?.message}
                 autoComplete="new-password"
-                describedBy="password-strength"
+                describedBy="password-strength nueva-contrasenia-requisito"
               />
             )}
           />
+          <p id="nueva-contrasenia-requisito" className="mb-2 text-sm text-deep">
+            Usa al menos 15 caracteres.
+          </p>
           <PasswordStrength value={nuevaContrasenia} />
           <Controller
             control={control}

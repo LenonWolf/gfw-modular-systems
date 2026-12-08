@@ -746,7 +746,11 @@ export function RegistrationForm() {
           onBlur={field.onBlur}
           inputRef={props.children ? undefined : field.ref}
           selectRef={props.children ? field.ref : undefined}
-          error={fieldState.error?.message}
+          error={
+            id === "municipioEmp" && !selectedState
+              ? undefined
+              : fieldState.error?.message
+          }
           {...props}
         />
       )}

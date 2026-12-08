@@ -19,6 +19,17 @@ vi.mock("next/image", () => ({
 
 const image = "data:image/webp;base64,AAAA";
 
+function makeSavedArea() {
+  return {
+    idArea: "area-1",
+    idMapa: "map-1",
+    nombre: "Recepción",
+    descripcion: "Descripción inicial",
+    imagen: null,
+    version: 1,
+  };
+}
+
 function seed(name = "Recepción") {
   const area = createAreaRecord({
     name,
@@ -108,14 +119,7 @@ it("restablece el formulario cuando cambian los datos iniciales del área", asyn
 });
 
 it("guarda áreas remotas mediante una mutación y restablece los valores confirmados", async () => {
-  const savedArea = {
-    idArea: "area-1",
-    idMapa: "map-1",
-    nombre: "Recepción",
-    descripcion: "Descripción inicial",
-    imagen: null,
-    version: 1,
-  };
+  const savedArea = makeSavedArea();
   const updatedArea = { ...savedArea, descripcion: "Descripción actualizada", version: 2 };
   const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const data = init?.method === "PATCH" ? updatedArea : savedArea;
@@ -139,6 +143,60 @@ it("guarda áreas remotas mediante una mutación y restablece los valores confir
     );
     expect(description.value).toBe("Descripción actualizada");
   });
+});
+
+it("reintenta la consulta de un área remota después de un error", async () => {
+  const savedArea = makeSavedArea();
+  let requestCount = 0;
+  const fetchMock = vi.fn(async () => {
+    requestCount += 1;
+    if (requestCount === 1) {
+      return new Response(JSON.stringify({ error: "Error temporal" }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    return new Response(JSON.stringify(savedArea), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  renderWithQueryClient(<AreaInfoClient areaId="area-1" mapId="map-1" />);
+
+  await screen.findByText(/No se pudo cargar la información del área/);
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+
+  expect(await screen.findByLabelText("Nombre del área")).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("conecta los errores de guardado remoto con la alerta del formulario RHF", async () => {
+  const savedArea = makeSavedArea();
+  const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      return new Response(JSON.stringify({ error: "Conflicto de versión" }), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    return new Response(JSON.stringify(savedArea), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  renderWithQueryClient(<AreaInfoClient areaId="area-1" mapId="map-1" />);
+  const description = await screen.findByLabelText("Descripción");
+  fireEvent.change(description, { target: { value: "Descripción nueva" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+  const error = await screen.findByText(/El área cambió desde que la abriste/);
+  expect(error.closest('[role="alert"]')).toBeTruthy();
 });
 
 it("shows a safe not-found state for unknown areas", () => {

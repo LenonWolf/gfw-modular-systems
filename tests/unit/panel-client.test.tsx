@@ -36,7 +36,8 @@ it("el panel real no muestra textos ni datos de ejemplo", () => {
 
 it("el panel real indica que módulos y bitácora aún no están disponibles", () => {
   realPanel({ maps: [], areas: [], modules: null, events: null });
-  expect(screen.getByRole("button", { name: "Explorar módulos: aún no disponible" })).toBeTruthy();
+  const unavailableModules = screen.getByRole("button", { name: "Explorar módulos: aún no disponible" });
+  expect(unavailableModules.querySelector("svg")).toBeNull();
   expect(screen.getByText(/Todavía no hay mapas guardados\./)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Crear tu primer mapa" }).getAttribute("href")).toBe("/mapa");
   fireEvent.click(screen.getAllByRole("button", { name: /Módulos informativos/ })[0]);

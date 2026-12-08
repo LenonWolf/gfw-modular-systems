@@ -162,7 +162,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
   }
 
   return (
-    <Card className="mx-auto w-full max-w-md border border-border ring-0">
+    <Card className="mx-auto w-full max-w-md border border-border bg-sage ring-0">
       <form
         noValidate
         onSubmit={verificar}
@@ -177,6 +177,12 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
             Escribe el código de 6 dígitos que enviamos a{" "}
             <span className="font-semibold">{maskedEmail}</span>. Vence en 10 minutos.
           </CardDescription>
+          <Link
+            href="/recuperar-contrasena"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
+          >
+            Cambiar correo
+          </Link>
         </CardHeader>
         <CardContent className="mt-4">
           <Field>
@@ -187,7 +193,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                 type="button"
                 variant="outline"
                 size="xs"
-                className="h-11 min-h-11 px-3 text-xs"
+                className="h-11 min-h-11 px-3 text-xs disabled:border-solid"
                 disabled={!hydrated || espera > 0 || reenviando}
                 onClick={reenviar}
               >
@@ -277,7 +283,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
           <Field>
             <Button
               type="submit"
-              className="h-12 w-full text-sm"
+              className="h-12 w-full text-sm disabled:border-solid"
               disabled={!hydrated || busy || agotado || codigo.length !== CODIGO_LONGITUD}
             >
               {busy ? "Verificando…" : "Verificar"}

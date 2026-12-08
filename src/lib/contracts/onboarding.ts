@@ -54,6 +54,31 @@ export function isRfc(value: string) {
     date.getUTCDate() === day
   );
 }
+function validateMunicipality(
+  data: { estadoEmp: string; municipioEmp: string },
+  ctx: z.RefinementCtx,
+) {
+  const selectedState = states.find((state) => state.id === data.estadoEmp);
+  if (!selectedState) return;
+
+  if (!data.municipioEmp) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["municipioEmp"],
+      message: "Selecciona un municipio o alcaldía.",
+    });
+  } else if (
+    !selectedState.municipalities.some(
+      (municipality) => municipality.id === data.municipioEmp,
+    )
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["municipioEmp"],
+      message: "Selecciona un municipio del estado indicado.",
+    });
+  }
+}
 export const companySchema = z
   .object({
     razonSocial: text(2, 150),
@@ -71,21 +96,9 @@ export const companySchema = z
         (id) => states.some((s) => s.id === id),
         "Selecciona un estado de México.",
       ),
-    municipioEmp: z.string().min(1, "Selecciona un municipio o alcaldía."),
+    municipioEmp: z.string(),
   })
-  .superRefine((data, ctx) => {
-    if (
-      !states
-        .find((s) => s.id === data.estadoEmp)
-        ?.municipalities.some((m) => m.id === data.municipioEmp)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["municipioEmp"],
-        message: "Selecciona un municipio del estado indicado.",
-      });
-    }
-  });
+  .superRefine(validateMunicipality);
 export function passwordRequirements(value: string) {
   return [
     { label: "Una mayúscula", met: /\p{Lu}/u.test(value) },
@@ -172,9 +185,7 @@ export const registroSchema = z.strictObject({
   correoAdmin: emailSchema,
   contrasenia: passwordSchema,
 }).superRefine((data, ctx) => {
-  if (!states.find((state) => state.id === data.estadoEmp)?.municipalities.some((m) => m.id === data.municipioEmp)) {
-    ctx.addIssue({ code: "custom", path: ["municipioEmp"], message: "Selecciona un municipio del estado indicado." });
-  }
+  validateMunicipality(data, ctx);
   if ([data.nombreAdmin, data.correoAdmin].some((value) => comparable(value) === comparable(data.contrasenia))) {
     ctx.addIssue({ code: "custom", path: ["contrasenia"], message: "Elige una contraseña diferente de tu nombre y correo." });
   }

@@ -139,3 +139,17 @@ it("Sign-Up muestra el aviso de aceptacion solo en el paso de la cuenta, con enl
     expect(enlace.className).toContain("min-h-11");
   }
 });
+
+it("no muestra error de municipio mientras el estado está vacío y el campo deshabilitado", async () => {
+  const { RegistrationForm } = await import("@/components/onboarding/forms");
+  const { fireEvent } = await import("@testing-library/react");
+  renderWithQueryClient(<RegistrationForm />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+  const municipio = await screen.findByLabelText("Municipio o alcaldía") as HTMLSelectElement;
+  expect(municipio.disabled).toBe(true);
+  expect(municipio.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.queryByText("Selecciona un municipio o alcaldía.")).toBeNull();
+  expect(screen.queryByText("Selecciona un municipio del estado indicado.")).toBeNull();
+});

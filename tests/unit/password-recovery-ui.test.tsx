@@ -52,9 +52,11 @@ it("la pantalla de verificacion muestra el correo enmascarado y no ofrece 'no te
   render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
   expect(screen.getByText("a***@empresa.mx")).toBeTruthy();
   expect(screen.getByRole("heading", { name: /Verifica tu identidad/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Cambiar correo" }).getAttribute("href")).toBe("/recuperar-contrasena");
   expect(screen.queryByText(/no tengo acceso|no tienes acceso|ya no tienes/i)).toBeNull();
   expect(screen.getByRole("button", { name: "Contactar soporte" })).toBeTruthy();
   expect((screen.getByRole("button", { name: "Verificar" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: /Reenviar en/ }).className).toContain("disabled:border-solid");
 });
 
 it("solo permite reenviar tras la espera y la muestra como cuenta regresiva", () => {
@@ -158,10 +160,13 @@ it("la solicitud envia el correo y continua a la verificacion", async () => {
 
 it("la nueva contraseña exige coincidencia y cumple las reglas del registro", async () => {
   render(<NewPasswordForm />);
+  expect(screen.getByText("Usa al menos 15 caracteres.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Nueva contraseña", { exact: true }), { target: { value: "corta" } });
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), { target: { value: "otra" } });
-  fireEvent.click(screen.getByRole("button", { name: /Guardar contraseña/ }));
-  await screen.findByText("Usa al menos 15 caracteres.");
+  const submitButton = screen.getByRole("button", { name: /Guardar contraseña/ }) as HTMLButtonElement;
+  await waitFor(() => expect(submitButton.disabled).toBe(false));
+  fireEvent.click(submitButton);
+  expect((await screen.findByRole("alert")).textContent).toContain("Usa al menos 15 caracteres.");
   expect(screen.getByText("Las contraseñas no coinciden.")).toBeTruthy();
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
