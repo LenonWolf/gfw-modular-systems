@@ -2,6 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
+import {
   DEFAULT_MAP_SIZE,
   MAP_SIZE_MAX,
   MAP_SIZE_MIN,
@@ -17,6 +23,10 @@ import { failure, messageFor, progress, success, type MessageContext, type UserM
 import { StatusMessage } from "@/components/ui/status-message";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { Shape } from "@/lib/mapas/types";
+import { queryKeys } from "@/lib/query/query-keys";
+
+type MapListItem = { idMapa: string; nombre: string };
+const MAPS_PAGE_SIZE = 50;
 
 export default function MapControls({ owner, shapes, replace, lock, background, size, onSize, registerSave }: {
   owner: string;
@@ -29,7 +39,6 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
   registerSave?: (save: () => void) => void;
 }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [maps, setMaps] = useState<{ idMapa: string; nombre: string }[]>([]);
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -47,6 +56,29 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
   const presetId = findMapSizePreset(size.width, size.height)?.id;
   const customWidth = customDraft?.width ?? String(size.width);
   const customHeight = customDraft?.height ?? String(size.height);
+  const queryClient = useQueryClient();
+  const mapListKey = queryKeys.mapas.list(1, owner);
+  const mapsQuery = useInfiniteQuery({
+    queryKey: mapListKey,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      api<MapListItem[]>(`/api/mapas?pagina=${pageParam}`),
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.length === MAPS_PAGE_SIZE ? pages.length + 1 : undefined,
+    retry: false,
+  });
+  const maps = mapsQuery.data?.pages.flat() ?? [];
+  const listNeedsLogin =
+    mapsQuery.isError &&
+    mapsQuery.error instanceof ApiError &&
+    mapsQuery.error.status === 401;
+  const listErrorMessage = mapsQuery.isError
+    ? failure(
+        listNeedsLogin
+          ? "Tu sesión expiró. Inicia sesión de nuevo para cargar o guardar mapas."
+          : "No se pudo cargar la lista de mapas guardados. Puedes seguir editando y guardar el mapa; recarga la página para ver la lista.",
+      )
+    : null;
 
   const apply = useCallback((next: Workspace) => {
     const normalizedSize = normalizeMapSize({ width: next.ancho, height: next.alto });
@@ -61,22 +93,23 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     onSize(normalizedSize);
   }, [replace, onSize]);
 
-  const refreshMaps = useCallback(async () => {
-    try {
-      const list = await api<{ idMapa: string; nombre: string }[]>("/api/mapas");
-      setMaps(list);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+  const saveMutation = useMutation({
+    mutationFn: (nextWorkspace: Workspace) => saveWorkspace(nextWorkspace),
+    onSuccess: (saved) => {
+      apply(saved);
+      setMessage(success("Mapa guardado correctamente."));
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: mapListKey });
+    },
+  });
+  const saveWorkspaceMutation = saveMutation.mutateAsync;
 
   const initialize = async () => {
     const currentRun = ++initRun.current;
     const alive = () => mounted.current && initRun.current === currentRun;
 
     setLoadFailed(false);
-    setNeedsLogin(false);
     setLoading(true);
     setMessage(progress("Preparando el editor…"));
     lock(true);
@@ -87,20 +120,6 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
       if (cached?.owner === owner) apply(cached);
       else apply({ owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] });
       setMessage(success("Listo. Pulsa Guardar mapa para conservar tus cambios."));
-
-      try {
-        const list = await api<{ idMapa: string; nombre: string }[]>("/api/mapas");
-        if (alive()) setMaps(list);
-      } catch (error) {
-        if (alive()) {
-          if (error instanceof ApiError && error.status === 401) {
-            setNeedsLogin(true);
-            setMessage(failure("Tu sesión expiró. Inicia sesión de nuevo para cargar o guardar mapas."));
-          } else {
-            setMessage(failure("No se pudo cargar la lista de mapas guardados. Puedes seguir editando y guardar el mapa; recarga la página para ver la lista."));
-          }
-        }
-      }
     } catch (e) {
       if (alive()) {
         if (e instanceof ApiError && e.status === 401) setNeedsLogin(true);
@@ -188,10 +207,13 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
   const retry = () => { const last = lastRun.current; if (last) void run(last.operation, last.context, last.pending); };
   const saveMap = useCallback(async () => {
     if (!workspace) return;
-    const saved = await saveWorkspace({ ...workspace, shapes, ancho: size.width, alto: size.height }); apply(saved);
-    const listUpdated = await refreshMaps();
-    setMessage(listUpdated ? success("Mapa guardado correctamente.") : success("Mapa guardado correctamente. No se pudo actualizar la lista de mapas guardados; recarga la página para verla."));
-  }, [workspace, shapes, size.width, size.height, apply, refreshMaps]);
+    await saveWorkspaceMutation({
+      ...workspace,
+      shapes,
+      ancho: size.width,
+      alto: size.height,
+    });
+  }, [workspace, shapes, size.width, size.height, saveWorkspaceMutation]);
   useEffect(() => {
     if (!registerSave) return;
     registerSave(() => {
@@ -212,7 +234,16 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     if (!workspace || !choice) return;
     const removing = choice;
     await deleteMap(removing);
-    setMaps((current) => current.filter((map) => map.idMapa !== removing));
+    queryClient.setQueryData<InfiniteData<MapListItem[], number>>(
+      mapListKey,
+      (current) =>
+        current && {
+          ...current,
+          pages: current.pages.map((page) =>
+            page.filter((map) => map.idMapa !== removing),
+          ),
+        },
+    );
     if (workspace.id === removing) {
       apply({ owner: workspace.owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] });
       setMessage(success("Mapa eliminado. Se creó un mapa nuevo sin guardar."));
@@ -220,8 +251,7 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
       setMessage(success("Mapa eliminado correctamente."));
     }
     setChoice("");
-    const listUpdated = await refreshMaps();
-    if (!listUpdated) setMessage(success("Mapa eliminado. No se pudo actualizar la lista de mapas guardados; recarga la página para verla."));
+    await queryClient.invalidateQueries({ queryKey: mapListKey });
   };
   return <section aria-label="Guardar y cargar mapas" className="map-controls">
     <label>Nombre del mapa <input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} /></label>
@@ -250,6 +280,25 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     </div>}
     <button type="button" disabled={!workspace || busy} onClick={() => setConfirming("new")}>Nuevo mapa</button>
     <label>Mapas guardados <select aria-label="Mapas guardados" value={choice} onChange={(e) => setChoice(e.target.value)}><option value="">Seleccionar…</option>{maps.map((map) => <option key={map.idMapa} value={map.idMapa}>{map.nombre}</option>)}</select></label>
+    {mapsQuery.data && (
+      <p role="status" aria-live="polite">
+        {mapsQuery.isFetchingNextPage
+          ? "Cargando más mapas…"
+          : maps.length === 0
+            ? "No hay mapas guardados."
+            : `Se cargaron ${maps.length} ${maps.length === 1 ? "mapa" : "mapas"} guardados.`}
+      </p>
+    )}
+    {mapsQuery.hasNextPage && (
+      <button
+        type="button"
+        aria-busy={mapsQuery.isFetchingNextPage}
+        disabled={!workspace || busy || mapsQuery.isFetchingNextPage}
+        onClick={() => void mapsQuery.fetchNextPage()}
+      >
+        {mapsQuery.isFetchingNextPage ? "Cargando mapas…" : "Cargar más mapas"}
+      </button>
+    )}
     <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("load")}>Cargar</button>
     <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("delete")}>Eliminar</button>
     <StatusMessage message={message} className="map-feedback">
@@ -257,6 +306,12 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
       {!loadFailed && message.tone === "error" && message.action === "retry" && <button type="button" className="map-feedback-action" disabled={busy} onClick={retry}>Reintentar</button>}
       {needsLogin && <a href="/iniciar-sesion" className="map-feedback-action">Iniciar sesión</a>}
     </StatusMessage>
+    {mapsQuery.isError && (
+      <StatusMessage message={listErrorMessage} className="map-feedback">
+        {listNeedsLogin && <a href="/iniciar-sesion" className="map-feedback-action">Iniciar sesión</a>}
+        <button type="button" className="map-feedback-action" disabled={mapsQuery.isFetching || busy} onClick={() => void mapsQuery.refetch()}>Reintentar lista</button>
+      </StatusMessage>
+    )}
     <ConfirmDialog open={confirming === "new"} title="¿Crear un mapa nuevo?" description="Los cambios sin guardar del mapa actual se descartarán. Guarda el mapa antes si quieres conservarlos."
       confirmLabel="Crear mapa nuevo" onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); startNewMap(); }} />
     <ConfirmDialog open={confirming === "load"} title="¿Abrir el mapa guardado?" description="Se abrirá la versión guardada del mapa elegido y se descartará el borrador actual."

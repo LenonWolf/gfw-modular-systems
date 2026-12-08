@@ -11,8 +11,8 @@ export const queryKeys = {
   },
   mapas: {
     all: mapas,
-    list: (pagina = 1) =>
-      [...mapas, "list", { pagina }] as const,
+    list: (pagina = 1, owner?: string) =>
+      [...mapas, "list", { pagina, ...(owner ? { owner } : {}) }] as const,
     detail: (id: string) => [...mapas, "detail", id] as const,
   },
   areas: {
