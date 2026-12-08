@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
   type ChangeEvent,
 } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -42,12 +42,20 @@ export function AreaInfoClient({ areaId, mapId }: { areaId: string; mapId?: stri
 }
 
 function SavedAreaInfoClient({ areaId, mapId }: { areaId: string; mapId: string }) {
-  const [record, setRecord] = useState<SavedArea | null>(null);
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
   const endpoint = `/api/mapas/${encodeURIComponent(mapId)}/areas/${encodeURIComponent(areaId)}`;
   const backHref = `/panel?mapa=${encodeURIComponent(mapId)}&area=${encodeURIComponent(areaId)}`;
   const queryClient = useQueryClient();
+  const areaQueryKey = queryKeys.areas.detail(mapId, areaId);
+  const {
+    data: record,
+    error: loadError,
+    isPending,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: areaQueryKey,
+    queryFn: () => api<SavedArea>(endpoint),
+  });
   const saveMutation = useMutation({
     mutationFn: async (details: Omit<AreaDetails, "id">) => {
       if (!record) throw new Error("La información del área aún no está disponible.");
@@ -69,29 +77,33 @@ function SavedAreaInfoClient({ areaId, mapId }: { areaId: string; mapId: string 
           : null,
       };
     },
-    onSuccess: ({ record: updated }) => setRecord(updated),
+    onSuccess: ({ record: updated }) => {
+      queryClient.setQueryData(areaQueryKey, updated);
+    },
     onSettled: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.areas.detail(mapId, areaId),
-      });
+      await queryClient.invalidateQueries({ queryKey: areaQueryKey });
     },
   });
-  useEffect(() => {
-    let active = true;
-    void api<SavedArea>(endpoint).then((data) => { if (active) { setRecord(data); setError(""); } }).catch((cause) => {
-      if (active) setError(messageFor(cause, "area-load").text);
-    });
-    return () => { active = false; };
-  }, [endpoint, attempt]);
-  if (!record) return <div className="mx-auto max-w-5xl px-5 py-10 text-deep">
+  if (!record) return <div className="mx-auto max-w-5xl px-5 py-10 text-deep" aria-busy={isPending}>
     <Link href={backHref} className="inline-flex min-h-11 items-center rounded-lg border border-forest px-4 py-2 text-sm hover:bg-mint motion-reduce:transition-none">Volver al panel</Link>
-    <StatusMessage className="mt-6" message={error ? failure(error) : progress("Cargando información del área…")}>
-      {error && <button type="button" onClick={() => { setError(""); setAttempt((n) => n + 1); }} className="map-feedback-action">Reintentar</button>}
+    <StatusMessage className="mt-6" message={isError ? failure(messageFor(loadError, "area-load").text) : progress("Cargando información del área…")}>
+      {isError && <button type="button" onClick={() => void refetch()} className="map-feedback-action">Reintentar</button>}
     </StatusMessage>
   </div>;
   return <AreaInfoForm area={{ id: record.idArea, name: record.nombre, description: record.descripcion, imageDataUrl: record.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(record.imagen)}` : null }}
     backHref={backHref} onSave={async (details) => (await saveMutation.mutateAsync(details)).imageDataUrl}
-    onReload={() => { setRecord(null); setError(""); setAttempt((n) => n + 1); }} />;
+    onReload={async () => {
+      const result = await refetch();
+      if (result.isError || !result.data) return;
+      return {
+        id: result.data.idArea,
+        name: result.data.nombre,
+        description: result.data.descripcion,
+        imageDataUrl: result.data.imagen
+          ? `/api/mapas/imagen?path=${encodeURIComponent(result.data.imagen)}`
+          : null,
+      };
+    }} />;
 }
 
 function LocalAreaInfoClient({ areaId }: { areaId: string }) {
@@ -143,13 +155,15 @@ function LocalAreaInfoClient({ areaId }: { areaId: string }) {
 }
 
 type AreaDetails = Pick<AreaRecord, "id" | "name" | "description" | "imageDataUrl">;
-function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: AreaDetails; backHref?: string; onSave?: (details: Omit<AreaDetails, "id">) => Promise<string | null>; onReload?: () => void }) {
+function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: AreaDetails; backHref?: string; onSave?: (details: Omit<AreaDetails, "id">) => Promise<string | null>; onReload?: () => Promise<AreaDetails | undefined> }) {
   const {
     control,
     register,
     handleSubmit,
     reset,
     setValue,
+    setError: setFormError,
+    clearErrors,
     formState: { errors },
   } = useForm<z.infer<typeof areaInfoFormSchema>>({
     resolver: zodResolver(areaInfoFormSchema),
@@ -208,6 +222,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
 
     const trimmedName = values.name;
     const trimmedDescription = values.description.trim();
+    clearErrors("root.server");
     setError("");
     setStatus("saving");
     if (onSave) {
@@ -220,7 +235,11 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
         });
         setStatus("saved");
       } catch (cause) {
-        setError(messageFor(cause, "area-save").text); setStatus("idle");
+        setFormError("root.server", {
+          type: "server",
+          message: messageFor(cause, "area-save").text,
+        });
+        setStatus("idle");
       }
       return;
     }
@@ -243,6 +262,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
     });
     setStatus("saved");
   });
+  const feedbackError = errors.root?.server?.message ?? error;
 
   return (
     <div className="mx-auto max-w-5xl px-5 py-7 sm:px-8 sm:py-10">
@@ -343,6 +363,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
               disabled={status === "saving" || preparingImage}
               onChange={(event) => {
                 nameField.onChange(event);
+                clearErrors("root.server");
                 setStatus("idle");
                 setError("");
               }}
@@ -368,6 +389,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
               disabled={status === "saving"}
               onChange={(event) => {
                 descriptionField.onChange(event);
+                clearErrors("root.server");
                 setStatus("idle");
               }}
               maxLength={AREA_DESCRIPTION_MAX_LENGTH}
@@ -389,13 +411,25 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
           </p>
 
           <StatusMessage
-            message={error ? failure(error) : status === "saved" ? success(onSave ? "Información guardada." : "Información guardada. Guarda el mapa para confirmar.") : null}
+            message={feedbackError ? failure(feedbackError) : status === "saved" ? success(onSave ? "Información guardada." : "Información guardada. Guarda el mapa para confirmar.") : null}
             className="mt-4"
           >
-            {error && onReload && <button type="button" onClick={() => setConfirmReload(true)} className="map-feedback-action">Recargar área</button>}
+            {feedbackError && onReload && <button type="button" onClick={() => setConfirmReload(true)} className="map-feedback-action">Recargar área</button>}
           </StatusMessage>
           {onReload && <ConfirmDialog open={confirmReload} title="¿Recargar el área?" description="Se descartarán los cambios sin guardar y se mostrará la versión guardada del área."
-            confirmLabel="Recargar área" onCancel={() => setConfirmReload(false)} onConfirm={() => { setConfirmReload(false); onReload(); }} />}
+            confirmLabel="Recargar área" onCancel={() => setConfirmReload(false)} onConfirm={async () => {
+              setConfirmReload(false);
+              const refreshedArea = await onReload();
+              if (!refreshedArea) return;
+              reset({
+                name: refreshedArea.name,
+                description: refreshedArea.description,
+                imageDataUrl: refreshedArea.imageDataUrl,
+              });
+              clearErrors();
+              setError("");
+              setStatus("idle");
+            }} />}
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button

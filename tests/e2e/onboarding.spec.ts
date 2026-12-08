@@ -202,8 +202,9 @@ test("responsive pages, no excess scroll and saved previews", async ({ page }) =
       await page.emulateMedia({reducedMotion:"reduce"});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
       if(route!=="/") {
-        const gap=await page.evaluate(()=> {const a=document.querySelector(".form-container")!.getBoundingClientRect(); const b=document.querySelector(".auth-footer")!.getBoundingClientRect();return b.top-a.bottom;});
-        expect(gap).toBeLessThan(35);
+        const footerPlacement=await page.evaluate(()=> {const a=document.querySelector(".form-container")!.getBoundingClientRect(); const b=document.querySelector(".auth-footer")!.getBoundingClientRect();return {contentBottom:a.bottom,footerTop:b.top,footerBottom:b.bottom,viewportHeight:window.innerHeight};});
+        expect(footerPlacement.footerTop).toBeGreaterThanOrEqual(footerPlacement.contentBottom);
+        expect(footerPlacement.footerBottom).toBeGreaterThanOrEqual(footerPlacement.viewportHeight-48);
         if(route==="/iniciar-sesion") expect(await page.evaluate(()=>document.documentElement.scrollHeight)).toBeLessThanOrEqual(905);
       }
       if(width===375 || width===1440) await page.screenshot({path:`test-results/previews/${route.replaceAll("/","")||"welcome"}-${width}.png`,fullPage:true});
@@ -228,9 +229,11 @@ test("brand contrast, focus, dark preference and touch controls", async ({ page 
     const error=getComputedStyle(document.querySelector('.field-error')!);
     const button=getComputedStyle(document.querySelector('.submit-button')!);
     const controls=Array.from(document.querySelectorAll('input,button')).filter(e=>e.getBoundingClientRect().width>0 && !e.closest('nextjs-portal') && e.getAttribute("aria-label")!=="Open Tanstack query devtools").map(e=>({name:e.getAttribute('aria-label')||e.textContent?.trim()||e.tagName.toLowerCase(),height:e.getBoundingClientRect().height}));
-    return {body,ratios:[ratio(label.color,body),ratio(error.color,body),ratio(button.color,button.backgroundColor)],controls, animations:Array.from(document.querySelectorAll('.territorial-building, .territorial-pulse, .territorial-scan')).map(e=>getComputedStyle(e).animationName),outline:getComputedStyle(document.activeElement!).outlineStyle};
+    return {body,errorSurface:error.backgroundColor,errorBorder:error.borderColor,ratios:[ratio(label.color,body),ratio(error.color,body),ratio(error.color,error.backgroundColor),ratio(button.color,button.backgroundColor)],controls, animations:Array.from(document.querySelectorAll('.territorial-building, .territorial-pulse, .territorial-scan')).map(e=>getComputedStyle(e).animationName),outline:getComputedStyle(document.activeElement!).outlineStyle};
   });
   expect(checks.body).toBe("rgb(169, 194, 182)");
+  expect(checks.errorSurface).toBe("rgb(254, 226, 226)");
+  expect(checks.errorBorder).toBe("rgb(185, 28, 28)");
   for(const ratio of checks.ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
   for(const control of checks.controls) expect(control.height,`${control.name} must be a 44px touch target`).toBeGreaterThanOrEqual(44);
   expect(checks.animations.length).toBeGreaterThan(0);

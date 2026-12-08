@@ -299,6 +299,10 @@ const AdminRow = memo(function AdminRow({
             disabled={writesPending}
             onClick={(event) => onDelete(admin, event.currentTarget)}
             className="motion-reduce:transition-none"
+            style={{
+              border: "1px solid var(--error-border)",
+              color: "var(--error-text)",
+            }}
             aria-label={`Eliminar a ${admin.nombreAdmin}`}
           >
             Eliminar

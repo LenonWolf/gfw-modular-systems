@@ -162,7 +162,7 @@ export function AuthShell({
   register?: boolean;
 }) {
   return (
-    <div className="auth-shell grid min-h-svh content-start items-start min-[801px]:grid-cols-[38%_62%] min-[801px]:max-[1100px]:grid-cols-[34%_66%]">
+    <div className="auth-shell grid min-h-svh grid-rows-[auto_minmax(0,1fr)] content-start min-[801px]:grid-rows-1 min-[801px]:grid-cols-[38%_62%] min-[801px]:max-[1100px]:grid-cols-[34%_66%]">
       <aside className="auth-aside relative flex overflow-hidden bg-deep px-[6%] py-5 text-mint min-[801px]:sticky min-[801px]:top-0 min-[801px]:h-svh min-[801px]:flex-col min-[801px]:px-[10%] min-[801px]:py-8">
         <Brand inverse />
         <div className="aside-story relative z-10 mt-[clamp(24px,6vh,65px)] max-[800px]:hidden">
@@ -192,7 +192,7 @@ export function AuthShell({
           <span className="aside-index">GFW / 01</span>
         </div>
       </aside>
-      <main className="auth-main flex min-w-0 flex-col px-[7%] pt-5 max-[800px]:px-[6%] max-[800px]:pt-4" id="main-content">
+      <main className="auth-main flex min-h-0 min-w-0 flex-col px-[7%] pt-5 min-[801px]:min-h-screen max-[800px]:px-[6%] max-[800px]:pt-4" id="main-content">
         <nav className="auth-nav" aria-label="Navegación de acceso">
           <Link className="text-link" href="/">
             <Icon name="back" /> Volver al inicio
@@ -209,7 +209,7 @@ export function AuthShell({
         >
           {children}
         </div>
-        <footer className="auth-footer mt-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0 border-t border-deep/15 py-2 text-xs">
+        <footer className="auth-footer mt-auto flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0 border-t border-deep/15 py-2 text-xs">
           <span>GFW Modular Systems</span>
           <LegalLinks />
           <span>Diseñado para conectar.</span>
