@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 import Link from "next/link";
 import { CompanyLogo } from "@/components/onboarding/session-actions";
 import { CompanyPanel } from "@/components/panel/company-panel";

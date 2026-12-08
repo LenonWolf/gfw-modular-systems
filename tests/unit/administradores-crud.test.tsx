@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 import { AppError } from "@/lib/errors";
 
 const mocks = vi.hoisted(() => ({
@@ -943,7 +944,9 @@ describe("Componente UI AdminCrudSection", () => {
 
     fireEvent.click(resendButton);
     await screen.findByText("Espera antes de reenviar");
-    expect(screen.getByText("Espera 60 segundos antes de reenviar.")).toBeTruthy();
+    expect(
+      screen.getByRole("alert").textContent,
+    ).toContain("Espera 60 segundos antes de reenviar.");
     dismissToast();
   });
 
@@ -1059,6 +1062,112 @@ describe("Componente UI AdminCrudSection", () => {
     });
     await screen.findByText("Rol actualizado");
     dismissToast();
+  });
+
+  it("muestra la creación optimista antes de que responda el servidor", async () => {
+    let resolveRequest:
+      | ((response: {
+          ok: boolean;
+          json: () => Promise<unknown>;
+        }) => void)
+      | undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AdminCrudSection
+        currentEmail="titular@empresa.com"
+        currentRole="ADMIN_EMPRESA"
+        canManageInitial
+        initialAdmins={initialAdmins}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Nombre completo"), {
+      target: { value: "Sofía Hernández" },
+    });
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), {
+      target: { value: "sofia@empresa.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar integrante" }));
+
+    expect(await screen.findByText("Sofía Hernández")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/administradores",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(
+      (screen.getByRole("button", { name: "Enviando invitación…" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    resolveRequest?.({
+      ok: true,
+      json: async () => ({
+        administrador: {
+          idAdmin: "88888888-8888-4888-8888-888888888888",
+          nombreAdmin: "Sofía Hernández",
+          correoAdmin: "sofia@empresa.com",
+          rolAdmin: "OPERADOR",
+          esEncargado: false,
+          cuentaActivada: false,
+        },
+      }),
+    });
+
+    expect(await screen.findByText(/Invitación enviada a Sofía Hernández/)).toBeTruthy();
+  });
+
+  it("revierte optimísticamente un cambio de rol cuando falla la petición", async () => {
+    let resolveRequest:
+      | ((response: {
+          ok: boolean;
+          status: number;
+          json: () => Promise<unknown>;
+        }) => void)
+      | undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AdminCrudSection
+        currentEmail="superadmin@empresa.com"
+        currentRole="SUPERADMIN"
+        canManageInitial
+        initialAdmins={initialAdmins}
+      />,
+    );
+    const roleSelect = screen.getByLabelText(
+      "Cambiar rol de Valeria Operación",
+    ) as HTMLSelectElement;
+
+    fireEvent.change(roleSelect, { target: { value: "ADMIN_EMPRESA" } });
+    await waitFor(() => {
+      expect(roleSelect.value).toBe("ADMIN_EMPRESA");
+    });
+
+    resolveRequest?.({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: "No se pudo actualizar el rol." }),
+    });
+
+    await waitFor(() => {
+      expect(roleSelect.value).toBe("OPERADOR");
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "No se pudo actualizar el rol.",
+    );
   });
 
   it("muestra skeleton loaders mientras carga, actualiza el contador de resultados y permite limpiar filtros", async () => {
