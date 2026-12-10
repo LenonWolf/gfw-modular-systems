@@ -34,9 +34,9 @@ type Section = typeof sections[number]["id"];
 // entra desde abajo; subir hace lo contrario, a velocidad y opacidad constantes.
 const sectionOrder = (id: Section) => sections.findIndex((item) => item.id === id);
 const sectionVariants: Variants = {
-  enter: (direction: number) => ({ y: `${direction * 100}vh`, opacity: 1 }),
-  center: { y: 0, opacity: 1, transition: { duration: 0.38, ease: [0.22, 1, 0.36, 1] } },
-  exit: (direction: number) => ({ y: `${direction * -100}vh`, opacity: 1, transition: { duration: 0.38, ease: [0.22, 1, 0.36, 1] } }),
+  enter: (direction: number) => ({ y: `${direction * 100}%`, opacity: 1 }),
+  center: { y: "0%", opacity: 1, transition: { duration: 0.42, ease: [0.22, 1, 0.36, 1] } },
+  exit: (direction: number) => ({ y: `${direction * -100}%`, opacity: 1, transition: { duration: 0.42, ease: [0.22, 1, 0.36, 1] } }),
 };
 const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
 const field = "mt-2 min-h-11 w-full min-w-0 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep";
@@ -57,16 +57,20 @@ function Unavailable({ title, children }: { title: string; children: ReactNode }
 }
 
 // Excepción nativa: navegación entre vistas con aria-current dentro de <nav> (Tabs de la biblioteca usa role="tablist")
-// Contenedor animado de una sección. Mientras sale queda fuera del flujo (popLayout), oculto para
+// Contenedor animado de una sección. Mientras sale queda fuera del flujo, oculto para
 // lectores de pantalla e inerte, así el teclado y las pruebas solo ven la sección activa.
 // Con movimiento reducido se monta sin AnimatePresence: el cambio es inmediato y sin animación.
 function SectionPresence({ reduced, direction, children }: { reduced: boolean; direction: number; children: ReactNode }) {
-  return reduced ? children : <AnimatePresence mode="popLayout" initial={false} custom={direction}>{children}</AnimatePresence>;
+  return reduced ? children : <AnimatePresence mode="sync" initial={false} custom={direction}>{children}</AnimatePresence>;
 }
 
-function SectionTransition({ ref, direction, animateEntry, busy, children }: { ref?: Ref<HTMLDivElement>; direction: number; animateEntry: boolean; busy?: boolean; children: ReactNode }) {
+function SectionTransition({ ref, direction, animateEntry, busy, reduced, children }: { ref?: Ref<HTMLDivElement>; direction: number; animateEntry: boolean; busy?: boolean; reduced: boolean; children: ReactNode }) {
   const isPresent = useIsPresent();
-  return <motion.div ref={ref} data-testid={isPresent ? "panel-section" : undefined} aria-hidden={isPresent ? undefined : true} inert={!isPresent} aria-busy={busy} custom={direction} variants={sectionVariants} initial={animateEntry ? "enter" : false} animate="center" exit="exit" className={`w-full bg-sage ${isPresent ? "" : "pointer-events-none"}`}>{children}</motion.div>;
+  const className = `absolute inset-0 flex flex-col overflow-y-auto bg-sage ${!reduced && !isPresent ? "pointer-events-none" : ""}`;
+  if (reduced) {
+    return <div ref={ref} data-testid="panel-section" aria-busy={busy} style={{ opacity: 1, transform: "none" }} className={className}>{children}</div>;
+  }
+  return <motion.div ref={ref} data-testid={isPresent ? "panel-section" : undefined} aria-hidden={isPresent ? undefined : true} inert={!isPresent} aria-busy={busy} custom={direction} variants={sectionVariants} initial={animateEntry ? "enter" : false} animate="center" exit="exit" className={className}>{children}</motion.div>;
 }
 
 function Navigation({ mobile = false, section, navigate }: { mobile?: boolean; section: Section; navigate: (section: Section) => void }) {
@@ -235,12 +239,12 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
       requestAnimationFrame(() => historyEnd.current?.focus({ preventScroll: true }));
     }
   }, [fetchNextPage, isFetchingNextPage, loadedEvents]);
-  return <div className="min-h-screen bg-sage text-deep lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+  return <div className="h-svh overflow-hidden bg-sage text-deep lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
     <aside className="sticky top-0 hidden h-svh flex-col bg-deep p-6 text-mint lg:flex">
       <Brand inverse href={preview ? "/preview/panel" : "/panel"} label={preview ? "GFW Modular Systems, inicio de la demostración del panel" : "GFW Modular Systems, ir al panel"} onClick={() => navigate("overview")} /><p className={`${small} mt-12 mb-5 text-mint`}>Espacio de trabajo</p><Navigation section={section} navigate={navigate} />
       <SidebarFooter company={identity.company} sessionAction={sessionAction} />
     </aside>
-    <div className="min-w-0 flex min-h-screen flex-col">
+    <div className="min-w-0 flex h-svh flex-col overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-forest/30 px-5 py-4 sm:px-8 xl:px-12">
         <div className="flex min-w-0 items-center gap-3"><Button ref={menuButton} type="button" variant="secondary" className={`lg:hidden! ${dsFocus}`} aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>Menú</Button><p className="text-xs leading-6"><span className="font-medium">Panel de empresa</span><br /><span>{preview ? "Vista de demostración" : "Sesión autenticada"}</span></p></div>
       </header>
@@ -251,12 +255,12 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
           <div className="mt-8 flex flex-1 flex-col"><SidebarFooter company={identity.company} sessionAction={sessionAction} /></div>
         </div>
       </dialog>
-      <main id="main-content" className="relative mx-auto flex w-full max-w-[1480px] flex-1 flex-col px-5 pt-7 pb-8 sm:px-8 sm:pt-9 xl:px-12">
-        {preview && <Alert className="mb-7" variant="info" title="Demostración del panel">Mapas, módulos y actividad de ejemplo. Los cambios no se guardan.</Alert>}
-        {recursosQuery.isError && (section === "overview" || section === "maps") && <QueryErrorAlert error={recursosQuery.error} title="No se pudieron actualizar los mapas y áreas" hasData retrying={recursosQuery.isFetching} onRetry={() => void recursosQuery.refetch()} />}
-        <div className="relative flex-1 overflow-hidden">
+      <main id="main-content" className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden">
         <SectionPresence reduced={Boolean(reducedMotion)} direction={direction}>
-        <SectionTransition key={section} direction={direction} animateEntry={hydrated && !reducedMotion} busy={(section === "overview" || section === "maps") && recursosQuery.isFetching ? true : undefined}>
+        <SectionTransition key={section} direction={direction} animateEntry={hydrated && !reducedMotion} busy={(section === "overview" || section === "maps") && recursosQuery.isFetching ? true : undefined} reduced={Boolean(reducedMotion)}>
+          <div className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col px-5 pt-7 pb-8 sm:px-8 sm:pt-9 xl:px-12">
+          {preview && <Alert className="mb-7" variant="info" title="Demostración del panel">Mapas, módulos y actividad de ejemplo. Los cambios no se guardan.</Alert>}
+          {recursosQuery.isError && (section === "overview" || section === "maps") && <QueryErrorAlert error={recursosQuery.error} title="No se pudieron actualizar los mapas y áreas" hasData retrying={recursosQuery.isFetching} onRetry={() => void recursosQuery.refetch()} />}
           <div className="mb-7"><p className={small}>{preview ? "Organización de ejemplo" : "Tu espacio en SCRE"}</p><h1 ref={heading} tabIndex={-1} className="mt-3 w-fit text-3xl font-medium tracking-tight sm:text-4xl">{active.label}</h1><p className="mt-3 text-sm leading-7">{active.description}</p></div>
           {section === "overview" && <div className="grid gap-6">
             <Card role="region" aria-label="Resumen de organización" className="min-w-0" style={{ padding: spacing.lg, borderColor: colors.borderSubtle }}><div className="flex flex-wrap items-start justify-between gap-4"><div className="min-w-0"><h2 className="break-words text-xl font-medium">Bienvenido, {identity.name}.</h2><p className="mt-2 break-words text-sm leading-6">{identity.company} · {identity.location}</p></div><span className="rounded-full border border-forest px-3 py-2 text-xs">{preview ? "Recursos de ejemplo" : "Mapas en solo lectura"}</span></div></Card>
@@ -301,10 +305,10 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
             </Card>
           </div>}
           {section === "account" && <div className="grid gap-6"><div className="grid items-start gap-6 xl:grid-cols-2"><section className={card}><p className={small}>{preview ? "Empresa ficticia" : "Empresa de tu sesión"}</p><div className="mt-6 flex flex-wrap items-center gap-4">{companyLogo}<h2 className="min-w-0 flex-1 basis-44 break-words text-2xl font-medium">{identity.company}</h2></div><p className="mt-6 flex items-start gap-2 break-words text-sm leading-7"><Icon name="pin" />{identity.location}</p></section><section className={card}><p className={small}>{preview ? "Cuenta ficticia" : "Cuenta de tu sesión"}</p><h2 className="mt-3 text-xl font-medium">Datos del administrador</h2><dl className="mt-6 grid gap-5">{[["Nombre", identity.name], ["Correo", identity.email], ["Rol", identity.role]].map(([label, value]) => <div key={label}><dt className="text-xs">{label}</dt><dd className="mt-2 break-all text-sm font-medium leading-6">{value}</dd></div>)}</dl><p className="mt-6 border-t border-forest/30 pt-4 text-xs leading-6">Vista de consulta. La edición de los datos de la empresa y la cuenta aún no está disponible.</p></section></div><AdminCrudSection preview={preview} currentEmail={identity.email} currentRole={identity.roleCode} canManageInitial={canManageAdmins} /></div>}
+          <footer className="mt-auto flex flex-wrap justify-between gap-3 border-t border-forest/30 pt-5 text-xs leading-6"><span>SCRE · Sistema modular</span><span>{preview ? "Consulta de recursos de ejemplo" : "Seguridad por diseño."}</span></footer>
+          </div>
         </SectionTransition>
         </SectionPresence>
-        </div>
-        <footer className="mt-auto flex flex-wrap justify-between gap-3 border-t border-forest/30 pt-5 text-xs leading-6"><span>SCRE · Sistema modular</span><span>{preview ? "Consulta de recursos de ejemplo" : "Seguridad por diseño."}</span></footer>
       </main>
     </div>
   </div>;
