@@ -1231,6 +1231,10 @@ describe("Componente UI AdminCrudSection", () => {
 
     const clearBtn = screen.getByRole("button", { name: "Limpiar filtros" }) as HTMLButtonElement;
     expect(clearBtn.disabled).toBe(true);
+    // deshabilitado legible: texto #113323 sin opacidad y borde discontinuo
+    expect(clearBtn.style.color).toBe("rgb(17, 51, 35)");
+    expect(clearBtn.style.opacity).toBe("1");
+    expect(clearBtn.style.border).toContain("dashed");
 
     // 3. Filtrar por rol OPERADOR -> Mostrando 1 de 2 integrantes
     fireEvent.change(screen.getByLabelText("Filtrar por rol"), {
@@ -1238,6 +1242,7 @@ describe("Componente UI AdminCrudSection", () => {
     });
     expect(screen.getByText("Mostrando 1 de 2 integrantes")).toBeTruthy();
     expect(clearBtn.disabled).toBe(false);
+    expect(clearBtn.style.border).toContain("solid");
 
     // 4. Búsqueda sin coincidencias -> muestra botón de restablecer en estado vacío
     fireEvent.change(screen.getByLabelText("Buscar integrante"), {

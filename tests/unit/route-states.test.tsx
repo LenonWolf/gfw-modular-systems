@@ -19,7 +19,11 @@ it("la pantalla de error no muestra detalles técnicos y permite reintentar", ()
   const alert = screen.getByRole("alert");
   expect(alert.textContent).toMatch(/Algo salió mal/);
   expect(document.body.textContent).not.toMatch(/Prisma|ECONNREFUSED|5432|abc/);
-  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  const reintentar = screen.getByRole("button", { name: "Reintentar" });
+  // variante primaria del Button de la biblioteca: fondo #315C48 y texto #A4F4CF
+  expect(reintentar.style.backgroundColor).toBe("rgb(49, 92, 72)");
+  expect(reintentar.style.color).toBe("rgb(164, 244, 207)");
+  fireEvent.click(reintentar);
   expect(retry).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("link", { name: "Volver al inicio" }).getAttribute("href")).toBe("/");
 });

@@ -150,6 +150,15 @@ button:disabled {
 .hero-art :focus-visible {
   outline-color: var(--mint);
 }
+/* Button de la biblioteca: su estilo inline pone outline: none (ver docs/design-system-usage.md).
+   El estilo de servidor se serializa sin espacio y el del cliente con espacio. */
+:is(button[style*="outline:none"], button[style*="outline: none"]):focus-visible {
+  outline: 2px solid var(--deep) !important;
+  outline-offset: 2px !important;
+}
+:is(.auth-aside, .hero-art) :is(button[style*="outline:none"], button[style*="outline: none"]):focus-visible {
+  outline-color: var(--mint) !important;
+}
 .icon {
   width: 22px;
   height: 22px;
@@ -611,19 +620,19 @@ button:disabled {
 .aside-story .eyebrow {
   font-size: 12px;
 }
-.aside-story h2 {
+.aside-story .aside-title {
   font-size: clamp(30px, 3.1vw, 47px);
   line-height: 1.2;
   font-weight: 400;
   letter-spacing: -1.8px;
   margin: 25px 0;
 }
-.aside-story h2 em {
+.aside-story .aside-title em {
   font:
     italic 1em Georgia,
     serif;
 }
-.aside-story p {
+.aside-story p:not(.aside-title) {
   font-size: 13px;
   line-height: 1.8;
   max-width: 285px;
@@ -754,7 +763,7 @@ button:disabled {
 }
 .field select:disabled {
   border-style: dashed;
-  color: var(--forest);
+  color: var(--deep);
   cursor: not-allowed;
 }
 .field-hint {
@@ -1130,7 +1139,7 @@ button:disabled {
   .pillars {
     gap: 20px;
   }
-.aside-story h2 {
+.aside-story .aside-title {
     font-size: 32px;
   }
 .aside-index {
@@ -1404,7 +1413,8 @@ button:disabled {
   background: color-mix(in srgb, var(--mint) 14%, var(--sage));
   color: var(--deep);
 }
-.map-controls > label {
+.map-controls > label,
+.map-controls > form > label {
   grid-column: span 8;
   display: flex;
   min-width: 0;
@@ -1413,7 +1423,7 @@ button:disabled {
   font-size: 14px;
   font-weight: 600;
 }
-.map-controls > label:nth-of-type(3) { grid-column: span 6; }
+.map-controls > .map-list-field { grid-column: span 6; }
 .map-controls > .map-size-control {
   grid-column: span 8;
   display: flex;
@@ -1466,7 +1476,8 @@ button:disabled {
   color: var(--deep);
   font-weight: 400;
 }
-.map-controls > button {
+.map-controls > button,
+.map-controls > form > button {
   grid-column: span 2;
   min-height: 44px;
   padding: 10px 12px;
@@ -1480,17 +1491,18 @@ button:disabled {
   text-align: center;
   transition: background-color 150ms, color 150ms, box-shadow 150ms;
 }
-.map-controls > button:first-of-type {
+.map-controls .map-save {
   grid-column: span 4;
   background: var(--forest);
   color: var(--mint);
 }
-.map-controls > button:hover:not(:disabled) {
+.map-controls > button:hover:not(:disabled),
+.map-controls > form > button:hover:not(:disabled) {
   background: var(--forest);
   color: var(--mint);
   box-shadow: 0 2px 6px #11332320;
 }
-.map-controls > button:first-of-type:hover:not(:disabled) { background: var(--deep); }
+.map-controls .map-save:hover:not(:disabled) { background: var(--deep); }
 .map-controls button:disabled, .map-controls input:disabled, .map-controls select:disabled {
   cursor: not-allowed;
   opacity: .48;
@@ -1553,10 +1565,11 @@ button:disabled {
 }
 @media (max-width: 640px) {
   .map-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; gap: 12px; }
-  .map-controls > label, .map-controls > label:nth-of-type(3), .map-controls > .map-size-control, .map-controls > .map-size-custom, .map-controls > button:first-of-type { grid-column: 1 / -1; }
+  .map-controls > label, .map-controls > form > label, .map-controls > .map-list-field, .map-controls > .map-size-control, .map-controls > .map-size-custom, .map-controls .map-save { grid-column: 1 / -1; }
   .map-controls > .map-size-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .map-controls > .map-size-custom button { grid-column: 1 / -1; }
-  .map-controls > button { grid-column: span 1; }
+  .map-controls > button,
+.map-controls > form > button { grid-column: span 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .map-controls > button, .map-controls > .map-size-custom button { transition: none; }
@@ -1587,4 +1600,47 @@ button:disabled {
 
 .scrollbar-scre::-webkit-scrollbar-thumb:hover {
   background: #315C48;
+}
+
+/* Alto contraste (docs/brand-guidelines.md, "Alto contraste"). */
+@media (prefers-contrast: more) {
+  :focus-visible,
+  :is(button[style*="outline:none"], button[style*="outline: none"]):focus-visible {
+    outline-width: 3px !important;
+  }
+  [class*="border-forest/"] {
+    border-color: var(--forest) !important;
+  }
+  [class*="text-deep/"],
+  [class*="text-forest"] {
+    color: var(--deep) !important;
+  }
+  [class*="bg-mint/"] {
+    background-color: var(--mint) !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible,
+  :is(button[style*="outline:none"], button[style*="outline: none"]):focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px !important;
+  }
+  button,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    border-color: ButtonText;
+  }
+  [aria-current="page"],
+  [aria-current="step"],
+  [aria-pressed="true"] {
+    border: 2px solid Highlight !important;
+  }
+  :disabled,
+  [aria-disabled="true"] {
+    color: GrayText !important;
+    border-color: GrayText !important;
+  }
 }

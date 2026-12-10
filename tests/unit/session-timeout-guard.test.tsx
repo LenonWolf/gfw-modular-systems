@@ -197,3 +197,38 @@ it("cierra la sesión al restaurar desde bfcache sin una sesión válida", async
   expect(mocks.signOut).toHaveBeenCalledWith({ redirect: false });
   expect(mocks.replace).toHaveBeenCalledWith("/iniciar-sesion");
 });
+
+it("usa botones de la biblioteca y Continuar sesión muestra el estado de carga", async () => {
+  let resolver!: (value: { ok: boolean; error: null }) => void;
+  mocks.signIn.mockImplementation(() => new Promise((r) => { resolver = r; }));
+  render(page(Date.now() + 1000, Date.now() + 2 * 60 * 60 * 1000));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+
+  const continuar = screen.getByRole("button", { name: "Continuar sesión" }) as HTMLButtonElement;
+  const cerrar = screen.getByRole("button", { name: "Cerrar sesión" }) as HTMLButtonElement;
+  // los botones del componente de la biblioteca llevan aria-busy y estilos en línea con la paleta
+  expect(continuar.getAttribute("aria-busy")).toBe("false");
+  expect(cerrar.style.border).toContain("solid");
+
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "password-existing" } });
+  await act(async () => {
+    fireEvent.submit(screen.getByLabelText("Contraseña").closest("form")!);
+    await Promise.resolve();
+  });
+  const ocupado = screen.getByRole("button", { name: /Verificando/ }) as HTMLButtonElement;
+  expect(ocupado.getAttribute("aria-busy")).toBe("true");
+  expect(ocupado.disabled).toBe(true);
+  expect(cerrar.disabled).toBe(true);
+  // sigue abierto: Escape no lo descarta mientras se verifica
+  const escape = new Event("cancel", { cancelable: true });
+  fireEvent(screen.getByRole("dialog"), escape);
+  expect(escape.defaultPrevented).toBe(true);
+
+  await act(async () => {
+    resolver({ ok: true, error: null });
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Button, Input } from "@lenonwolf/scre-design-system";
+import { conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { useMutation } from "@tanstack/react-query";
 import { getSession, signIn, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
@@ -283,6 +285,7 @@ export function SessionTimeoutGuard({
     <>
       <div inert={modalOpen}>{children}</div>
 
+      {/* Excepción nativa: el aviso no debe descartarse y el Modal de la biblioteca siempre cierra con Escape y clic fuera */}
       <dialog
         ref={dialogRef}
         className="m-auto max-h-[calc(100dvh-2rem)] w-[min(92vw,420px)] overflow-y-auto rounded-xl border border-forest bg-sage p-6 text-deep shadow-xl backdrop:bg-deep/60 backdrop:backdrop-blur-xs"
@@ -322,14 +325,14 @@ export function SessionTimeoutGuard({
             >
               Cuenta actual
             </label>
-            <input
+            <Input
               id="revalidar-correo"
               type="email"
               autoComplete="username"
               value={correo}
               disabled
               readOnly
-              className="mt-1 w-full rounded-lg border border-forest/30 bg-mint/20 px-3 py-2 text-sm text-deep/70"
+              className="mt-1"
             />
           </div>
 
@@ -340,7 +343,7 @@ export function SessionTimeoutGuard({
             >
               Contraseña
             </label>
-            <input
+            <Input
               {...passwordRegistration}
               ref={(element) => {
                 passwordRegistration.ref(element);
@@ -354,7 +357,8 @@ export function SessionTimeoutGuard({
               aria-describedby={
                 revalidationError ? "revalidar-error" : undefined
               }
-              className="mt-1 w-full rounded-lg border border-forest bg-white px-3 py-2 text-sm text-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep"
+              error={Boolean(revalidationError)}
+              className="mt-1"
             />
           </div>
 
@@ -362,28 +366,28 @@ export function SessionTimeoutGuard({
             <p
               id="revalidar-error"
               role="alert"
-              className="text-xs font-medium text-red-700"
+              className="text-xs font-medium text-error-text"
             >
               {revalidationError}
             </p>
           ) : null}
 
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-            <button
+            <Button
               type="button"
+              variant="secondary"
               disabled={pending}
               onClick={() => void forceLogout()}
-              className="inline-flex min-h-10 items-center justify-center rounded-lg border border-forest/40 px-4 py-2 text-sm font-medium text-deep transition hover:bg-mint/30 disabled:opacity-60"
             >
               Cerrar sesión
-            </button>
-            <button
-              type="submit"
-              disabled={pending}
-              className="inline-flex min-h-10 items-center justify-center rounded-lg bg-deep px-4 py-2 text-sm font-medium text-mint transition hover:bg-forest disabled:opacity-60"
+            </Button>
+            <Button
+              type="submit" onMouseDown={conservarFocoAlPulsar}
+              variant="primary"
+              loading={pending}
             >
               {pending ? "Verificando..." : "Continuar sesión"}
-            </button>
+            </Button>
           </div>
         </form>
       </dialog>

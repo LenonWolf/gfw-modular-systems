@@ -8,6 +8,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { solicitarCorreoRecuperacionSchema } from "@/lib/contracts/password-recovery";
 import { Field, useHydrated } from "@/components/onboarding/forms";
+import { Button } from "@lenonwolf/scre-design-system";
+import { submitButtonClass, submitButtonStyle, conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { Icon } from "@/components/onboarding/visuals";
 import { RecoveryFailure, solicitarCodigo } from "@/lib/client/password-recovery";
 
@@ -99,9 +101,9 @@ export function RequestForm() {
               />
             )}
           />
-          <button className="button submit-button" type="submit" disabled={!hydrated || busy}>
+          <Button className={submitButtonClass} style={submitButtonStyle} type="submit" onMouseDown={conservarFocoAlPulsar} variant="primary" disabled={!hydrated} loading={busy}>
             {busy ? "Enviando código…" : "Enviar código"} <Icon name="arrow" />
-          </button>
+          </Button>
         </fieldset>
       </form>
       <p className="form-note">

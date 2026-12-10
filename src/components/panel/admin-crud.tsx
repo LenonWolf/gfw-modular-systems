@@ -21,6 +21,7 @@ import {
   colors,
   spacing,
 } from "@lenonwolf/scre-design-system";
+import { conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { Icon } from "@/components/onboarding/visuals";
 import { showToast } from "@/components/ui/toast";
 import {
@@ -526,7 +527,10 @@ export function AdminCrudSection({
               variant="secondary"
               disabled={!hasActiveFilters}
               onClick={clearFilters}
-              className="disabled:opacity-50 motion-reduce:transition-none"
+              className="motion-reduce:transition-none"
+              // El deshabilitado de la biblioteca (#688F7D al 60 %) queda en 2.16:1; se conserva el texto
+              // #113323 y el borde discontinuo marca el estado sin depender del color.
+              style={{ color: colors.text, opacity: 1, border: `1px ${hasActiveFilters ? "solid" : "dashed"} ${colors.border}` }}
             >
               Limpiar filtros
             </Button>
@@ -789,7 +793,7 @@ export function AdminCrudSection({
               </div>
 
               <Button
-                type="submit"
+                type="submit" onMouseDown={conservarFocoAlPulsar}
                 disabled={writesPending}
                 loading={createAdminMutation.isPending}
               >

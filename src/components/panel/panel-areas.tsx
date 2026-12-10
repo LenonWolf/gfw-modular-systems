@@ -3,6 +3,7 @@
 import { memo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { Button } from "@lenonwolf/scre-design-system";
 import type { PanelArea, PanelModule } from "./panel-data";
 
 function AreaImage({ area }: { area: PanelArea }) {
@@ -20,13 +21,14 @@ const AreaCard = memo(function AreaCard({ area, index, isSelected, modules, prev
   const linked = modules?.filter((item) => item.areaId === area.id) ?? [];
   const toggle = () => onSelect(isSelected ? undefined : area.id);
   return <article id={`panel-area-${area.id}`} tabIndex={-1} aria-labelledby={`panel-area-title-${area.id}`} className={`min-w-0 scroll-mt-6 rounded-xl border p-4 ${isSelected ? "border-deep bg-mint ring-2 ring-forest" : "border-forest/40 bg-sage"}`}>
+    {/* Excepción nativa: encabezado desplegable con aria-pressed/aria-expanded que ocupa todo el título */}
     <h3 id={`panel-area-title-${area.id}`}><button type="button" aria-label={`${String(index + 1).padStart(2, "0")} ${area.name}`} aria-pressed={isSelected} aria-expanded={isSelected} aria-controls={`panel-area-info-${area.id}`} onClick={toggle} className="flex min-h-11 w-full items-center gap-3 rounded-lg text-left font-semibold"><span className="font-mono text-xs">{String(index + 1).padStart(2, "0")}</span><span className="min-w-0 break-words">{area.name}</span><span className="ml-auto" aria-hidden="true">{isSelected ? "−" : "+"}</span></button></h3>
-    <button type="button" aria-label={`${isSelected ? "Ocultar" : "Mostrar"} información de ${area.name}`} aria-expanded={isSelected} aria-controls={`panel-area-info-${area.id}`} onClick={toggle} className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-forest bg-mint px-4 py-2 text-sm font-medium text-deep transition-colors hover:bg-forest hover:text-mint motion-reduce:transition-none">{isSelected ? "Ocultar información" : "Mostrar información"}</button>
+    <Button type="button" variant="secondary" className="mt-2" aria-label={`${isSelected ? "Ocultar" : "Mostrar"} información de ${area.name}`} aria-expanded={isSelected} aria-controls={`panel-area-info-${area.id}`} onClick={toggle}>{isSelected ? "Ocultar información" : "Mostrar información"}</Button>
     <div id={`panel-area-info-${area.id}`} hidden={!isSelected}>
     <AreaImage key={area.imageSrc ?? "empty"} area={area} />
     <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7">{area.description || "Sin descripción."}</p>
     {!preview && <Link href={`/mapa/areas/${encodeURIComponent(area.id)}?mapa=${encodeURIComponent(area.mapId)}`} className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg border border-forest bg-forest px-4 py-2 text-sm font-medium text-mint transition-colors hover:bg-deep motion-reduce:transition-none" aria-label={`Editar información de ${area.name}`}>Editar información <span aria-hidden="true" className="ml-2">↗</span></Link>}
-    {linked.length > 0 && <div className="mt-5 border-t border-forest/30 pt-4"><h4 className="text-sm font-semibold">Módulos vinculados</h4><div className="mt-3 grid gap-2">{linked.map((item) => <button type="button" key={item.id} onClick={() => openModule(item.id)} className="min-h-11 rounded-lg border border-forest px-4 py-2 text-left text-sm hover:bg-mint motion-reduce:transition-none">{item.title} →</button>)}</div></div>}
+    {linked.length > 0 && <div className="mt-5 border-t border-forest/30 pt-4"><h4 className="text-sm font-semibold">Módulos vinculados</h4><div className="mt-3 grid gap-2">{linked.map((item) => <Button type="button" variant="secondary" key={item.id} onClick={() => openModule(item.id)} style={{ justifyContent: "flex-start", textAlign: "left" }}>{item.title} <span aria-hidden="true">→</span></Button>)}</div></div>}
     {!linked.length && <p className="mt-4 text-xs leading-6">{!modules ? "Los módulos informativos aún no están disponibles." : preview ? "Esta área no tiene módulos de ejemplo." : "Esta área no tiene módulos vinculados."}</p>}
     </div>
   </article>;

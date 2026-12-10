@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 
+// "Mapa de ejemplo" y "Acción" son el Dropdown de la biblioteca (combobox + listbox), no un <select>.
+async function choose(page: Page, label: string, option: string) {
+  await page.getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
 async function section(page: Page, name: string) {
   if (await page.getByRole("button", { name: "Menú", exact: true }).isVisible()) await page.getByRole("button", { name: "Menú", exact: true }).click();
   await page.getByRole("button", { name, exact: true }).click();
@@ -30,20 +36,20 @@ test("explores maps, linked modules and read-only log without API or web storage
   await expect(page.getByText(/No encontramos módulos con esos filtros/)).toBeVisible();
   await page.getByRole("button", { name: "Limpiar filtros" }).click();
   await page.getByLabel("Estado del módulo").selectOption("Publicado");
-  await expect(page.getByRole("status")).toContainText("3 módulos");
+  await expect(page.getByRole("status").filter({ hasText: /\d+ módulos?\b/ })).toContainText("3 módulos");
   await section(page, "Mapas y áreas");
-  await page.getByLabel("Mapa de ejemplo").selectOption("demo-services");
+  await choose(page, "Mapa de ejemplo", "Centro de servicios");
   await expect(page.getByRole("region", { name: "Áreas del mapa" })).toContainText("Información general sobre los servicios disponibles.");
   await page.getByRole("button", { name: "01 Orientación" }).focus(); await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "01 Orientación" })).toHaveAttribute("aria-pressed", "true");
   await section(page, "Bitácora");
-  await page.getByLabel("Acción").selectOption("Creación");
+  await choose(page, "Acción", "Creación");
   await expect(page.getByText("Centro de servicios", { exact: true })).toBeVisible();
   await expect(page.getByText("Guía de servicios", { exact: true })).toHaveCount(0);
   await page.getByLabel("Buscar entidad").fill("inexistente"); await expect(page.getByText(/No hay actividad para esta consulta/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Editar|Borrar|Publicar|Guardar|Exportar/ })).toHaveCount(0);
   await page.reload(); await expect(page.getByRole("heading", { name: "Resumen", exact: true })).toBeVisible();
-  await section(page, "Mapas y áreas"); await expect(page.getByLabel("Mapa de ejemplo")).toHaveValue("demo-central");
+  await section(page, "Mapas y áreas"); await expect(page.getByRole("combobox", { name: "Mapa de ejemplo" })).toContainText("Sede central");
   await section(page, "Módulos informativos"); await expect(page.getByLabel("Buscar módulos")).toHaveValue(""); await expect(page.getByLabel("Estado del módulo")).toHaveValue("Todos");
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   expect(apiRequests).toEqual([]);
@@ -56,7 +62,48 @@ test("mobile dialog supports keyboard, Escape and contextual focus", async ({ pa
   await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).not.toBeVisible(); await expect(menu).toBeFocused();
   await menu.click(); await page.getByRole("button", { name: "Empresa y cuenta", exact: true }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible(); await expect(page.getByRole("heading", { name: "Empresa y cuenta", exact: true })).toBeFocused();
-  await expect(page.getByText("admin@example.com")).toBeVisible();
+  await expect(page.getByRole("definition").filter({ hasText: "admin@example.com" })).toBeVisible();
+});
+
+// Muestrea en cada frame el desplazamiento vertical de la sección activa y si hay una copia saliendo.
+async function sampleTransition(page: Page, name: string) {
+  await page.evaluate(() => {
+    const state = window as unknown as { samples: { y: number; exiting: number }[]; sampling: boolean };
+    state.samples = []; state.sampling = true;
+    const start = performance.now();
+    const tick = () => {
+      const current = document.querySelector<HTMLElement>('[data-testid="panel-section"]');
+      const transform = current ? getComputedStyle(current).transform : "none";
+      state.samples.push({ y: transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42, exiting: document.querySelectorAll("main [inert]").length });
+      if (performance.now() - start < 700) requestAnimationFrame(tick); else state.sampling = false;
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByRole("button", { name, exact: true }).click();
+  await page.waitForFunction(() => !(window as unknown as { sampling: boolean }).sampling);
+  return page.evaluate(() => (window as unknown as { samples: { y: number; exiting: number }[] }).samples);
+}
+
+test("section change slides vertically following the menu order and settles in place", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/preview/panel");
+  // los clics antes de hidratar no navegan
+  await page.waitForLoadState("networkidle");
+
+  const down = await sampleTransition(page, "Bitácora");
+  expect(down.some((sample) => sample.y > 4)).toBe(true);
+  expect(down.some((sample) => sample.exiting > 0)).toBe(true);
+  await expect(page.getByRole("heading", { name: "Bitácora", level: 1 })).toBeFocused();
+  await expect(page.getByTestId("panel-section")).toHaveCount(1);
+  await expect(page.getByTestId("panel-section")).toHaveCSS("transform", "none");
+  await expect(page.getByTestId("panel-section")).toHaveCSS("opacity", "1");
+  await expect(page.locator("main [inert]")).toHaveCount(0);
+
+  const up = await sampleTransition(page, "Resumen");
+  expect(up.some((sample) => sample.y < -4)).toBe(true);
+  await expect(page.getByTestId("panel-section")).toHaveCSS("transform", "none");
+  await expect(page.getByRole("region", { name: "Resumen de organización" })).toBeVisible();
 });
 
 for (const width of [360, 768, 1440, 1920]) {

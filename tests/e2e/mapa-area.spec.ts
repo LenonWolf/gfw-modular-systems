@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { iniciarSesion, requiereSesion } from "./session";
 
 const area = {
   id: "area-e2e",
@@ -13,7 +14,13 @@ const area = {
   updatedAt: "2026-11-01T00:00:00.000Z",
 };
 
-test("public area page reads and saves local information without a session", async ({
+// /mapa es una ruta privada: se entra con la cuenta de pruebas.
+test.beforeEach(async ({ page }) => {
+  requiereSesion();
+  await iniciarSesion(page);
+});
+
+test("area page reads and saves local information with a session", async ({
   page,
 }) => {
   await page.addInitScript((record) => {

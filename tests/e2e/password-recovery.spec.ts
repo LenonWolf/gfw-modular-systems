@@ -121,6 +121,10 @@ test("nueva contraseña: valida y regresa a Log-In con el aviso", async ({ page,
   await poner(context, "gfw_rec_token", "token-e2e");
   await page.route("**/api/auth/recuperacion/restablecer", (route) => route.fulfill(json(200, { ok: true })));
   await page.goto("/recuperar-contrasena/nueva");
+  // el servidor de desarrollo puede recargar la página justo después de abrirla; se espera
+  // a que termine y a que el formulario esté hidratado para no escribir en el DOM anterior
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /Guardar contraseña/ })).toBeEnabled();
   await page.locator("#nuevaContrasenia").fill("corta");
   await page.locator("#confirmarContrasenia").fill("otra");
   await page.getByRole("button", { name: /Guardar contraseña/ }).click();

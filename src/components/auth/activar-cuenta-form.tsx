@@ -1,23 +1,22 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { Field } from "@/components/onboarding/forms";
 import { PasswordStrength } from "@/components/onboarding/password-strength";
+import { Button } from "@lenonwolf/scre-design-system";
+import { submitButtonClass, submitButtonStyle, conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { Icon } from "@/components/onboarding/visuals";
 import { activarCuentaSchema } from "@/lib/contracts/invitacion";
 import type { Errors } from "@/lib/contracts/onboarding";
 import { SOPORTE_CORREO } from "@/lib/site-info";
-
-type Verificacion = {
-  nombreAdmin: string;
-  empresa: string;
-};
+import { verificarInvitacion } from "@/lib/client/invitaciones";
+import { queryKeys } from "@/lib/query/query-keys";
 
 type Estado = "loading" | "ready" | "invalid" | "error";
 
@@ -60,9 +59,27 @@ export function ActivarCuentaForm({ token }: { token: string }) {
   } = form;
   const nuevaContrasenia =
     useWatch({ control, name: "nuevaContrasenia" }) ?? "";
-  const [estado, setEstado] = useState<Estado>(activationToken ? "loading" : "invalid");
-  const [verificacion, setVerificacion] = useState<Verificacion | null>(null);
-  const [errorVerificacion, setErrorVerificacion] = useState("");
+  // lectura con TanStack Query: el token va en la clave y nunca se reintenta solo,
+  // porque una invitación vencida no cambia al repetir la consulta
+  const verificacionQuery = useQuery({
+    queryKey: queryKeys.invitaciones.verificacion(activationToken),
+    queryFn: ({ signal }) => verificarInvitacion(activationToken, signal),
+    enabled: Boolean(activationToken),
+    retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const verificacion = verificacionQuery.data ?? null;
+  const estado: Estado = !activationToken
+    ? "invalid"
+    : verificacionQuery.isPending || (verificacionQuery.isError && verificacionQuery.isFetching)
+      ? "loading"
+      : verificacionQuery.isError
+        ? "error"
+        : verificacion
+          ? "ready"
+          : "invalid";
+  const errorVerificacion = verificacionQuery.error?.message ?? "";
   const activationMutation = useMutation({
     mutationFn: async (values: z.output<typeof activarCuentaSchema>) => {
       let response: Response;
@@ -122,63 +139,6 @@ export function ActivarCuentaForm({ token }: { token: string }) {
     }
   }, [activationToken]);
 
-  const verificar = useCallback(async () => {
-    if (!activationToken) return;
-    try {
-      const response = await fetch(
-        `/api/auth/activar-cuenta?token=${encodeURIComponent(activationToken)}`,
-        { cache: "no-store", headers: { Accept: "application/json" } },
-      );
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setErrorVerificacion(responseError(
-          payload,
-          "No se pudo comprobar el enlace. Inténtalo de nuevo.",
-        ));
-        setEstado("error");
-        return;
-      }
-      setErrorVerificacion("");
-      const data =
-        typeof payload === "object" && payload !== null
-          ? payload
-          : null;
-      if (
-        data &&
-        "valido" in data &&
-        data.valido === true &&
-        "nombreAdmin" in data &&
-        typeof data.nombreAdmin === "string" &&
-        "empresa" in data &&
-        typeof data.empresa === "string"
-      ) {
-        setVerificacion({
-          nombreAdmin: data.nombreAdmin,
-          empresa: data.empresa,
-        });
-        setEstado("ready");
-        return;
-      }
-      setEstado("invalid");
-    } catch {
-      setErrorVerificacion(
-        "No se pudo comprobar el enlace. Revisa tu conexión e inténtalo de nuevo.",
-      );
-      setEstado("error");
-    }
-  }, [activationToken]);
-
-  useEffect(() => {
-    if (!activationToken) return;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      if (active) void verificar();
-    }, 0);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [activationToken, verificar]);
 
   const enviar = handleSubmit((values) => {
     clearErrors("root.server");
@@ -210,17 +170,16 @@ export function ActivarCuentaForm({ token }: { token: string }) {
           <p role="alert" className="error-summary">
             {errorVerificacion}
           </p>
-          <button
+          <Button
             type="button"
-            className="button submit-button"
-            onClick={() => {
-              setEstado("loading");
-              setErrorVerificacion("");
-              void verificar();
-            }}
+            variant="primary"
+            className={submitButtonClass}
+            style={submitButtonStyle}
+            loading={verificacionQuery.isFetching}
+            onClick={() => void verificacionQuery.refetch()}
           >
             Volver a comprobar <Icon name="arrow" />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -309,9 +268,9 @@ export function ActivarCuentaForm({ token }: { token: string }) {
             />
           </div>
 
-          <button type="submit" className="button submit-button" disabled={enviando}>
+          <Button type="submit" onMouseDown={conservarFocoAlPulsar} variant="primary" className={submitButtonClass} style={submitButtonStyle} loading={enviando}>
             {enviando ? "Activando cuenta…" : "Activar cuenta"} <Icon name="arrow" />
-          </button>
+          </Button>
           <p className="form-note">
             <Icon name="shield" />
             <span>El enlace es de un solo uso y vence en 24 horas.</span>
