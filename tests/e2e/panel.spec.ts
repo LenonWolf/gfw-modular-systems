@@ -65,6 +65,47 @@ test("mobile dialog supports keyboard, Escape and contextual focus", async ({ pa
   await expect(page.getByRole("definition").filter({ hasText: "admin@example.com" })).toBeVisible();
 });
 
+// Muestrea en cada frame el desplazamiento vertical de la sección activa y si hay una copia saliendo.
+async function sampleTransition(page: Page, name: string) {
+  await page.evaluate(() => {
+    const state = window as unknown as { samples: { y: number; exiting: number }[]; sampling: boolean };
+    state.samples = []; state.sampling = true;
+    const start = performance.now();
+    const tick = () => {
+      const current = document.querySelector<HTMLElement>('[data-testid="panel-section"]');
+      const transform = current ? getComputedStyle(current).transform : "none";
+      state.samples.push({ y: transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42, exiting: document.querySelectorAll("main [inert]").length });
+      if (performance.now() - start < 700) requestAnimationFrame(tick); else state.sampling = false;
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByRole("button", { name, exact: true }).click();
+  await page.waitForFunction(() => !(window as unknown as { sampling: boolean }).sampling);
+  return page.evaluate(() => (window as unknown as { samples: { y: number; exiting: number }[] }).samples);
+}
+
+test("section change slides vertically following the menu order and settles in place", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/preview/panel");
+  // los clics antes de hidratar no navegan
+  await page.waitForLoadState("networkidle");
+
+  const down = await sampleTransition(page, "Bitácora");
+  expect(down.some((sample) => sample.y > 4)).toBe(true);
+  expect(down.some((sample) => sample.exiting > 0)).toBe(true);
+  await expect(page.getByRole("heading", { name: "Bitácora", level: 1 })).toBeFocused();
+  await expect(page.getByTestId("panel-section")).toHaveCount(1);
+  await expect(page.getByTestId("panel-section")).toHaveCSS("transform", "none");
+  await expect(page.getByTestId("panel-section")).toHaveCSS("opacity", "1");
+  await expect(page.locator("main [inert]")).toHaveCount(0);
+
+  const up = await sampleTransition(page, "Resumen");
+  expect(up.some((sample) => sample.y < -4)).toBe(true);
+  await expect(page.getByTestId("panel-section")).toHaveCSS("transform", "none");
+  await expect(page.getByRole("region", { name: "Resumen de organización" })).toBeVisible();
+});
+
 for (const width of [360, 768, 1440, 1920]) {
   test(`responsive panel at ${width}px has no overflow and keeps touch targets`, async ({ page }, testInfo) => {
     const errors: string[] = [];

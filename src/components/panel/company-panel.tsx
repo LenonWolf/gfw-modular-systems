@@ -1,8 +1,8 @@
 "use client";
 
-import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import Link from "next/link";
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion, useIsPresent, useReducedMotion, type Variants } from "motion/react";
 import {
   Alert,
   Button,
@@ -30,6 +30,14 @@ const sections = [
   { id: "account", label: "Empresa y cuenta", description: "El contexto de tu organización y tu cuenta." },
 ] as const;
 type Section = typeof sections[number]["id"];
+// Transición vertical entre secciones: bajar en el menú sube el contenido actual y el nuevo entra
+// desde abajo; subir hace lo contrario. La salida es corta para que el cambio se sienta inmediato.
+const sectionOrder = (id: Section) => sections.findIndex((item) => item.id === id);
+const sectionVariants: Variants = {
+  enter: (direction: number) => ({ opacity: 0, y: direction * 24 }),
+  center: { opacity: 1, y: 0, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } },
+  exit: (direction: number) => ({ opacity: 0, y: direction * -16, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }),
+};
 const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
 const field = "mt-2 min-h-11 w-full min-w-0 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep";
 const card = "min-w-0 rounded-2xl border border-forest/35 bg-mint/30 p-5 sm:p-6";
@@ -49,6 +57,18 @@ function Unavailable({ title, children }: { title: string; children: ReactNode }
 }
 
 // Excepción nativa: navegación entre vistas con aria-current dentro de <nav> (Tabs de la biblioteca usa role="tablist")
+// Contenedor animado de una sección. Mientras sale queda fuera del flujo (popLayout), oculto para
+// lectores de pantalla e inerte, así el teclado y las pruebas solo ven la sección activa.
+// Con movimiento reducido se monta sin AnimatePresence: el cambio es inmediato y sin animación.
+function SectionPresence({ reduced, direction, children }: { reduced: boolean; direction: number; children: ReactNode }) {
+  return reduced ? children : <AnimatePresence mode="popLayout" initial={false} custom={direction}>{children}</AnimatePresence>;
+}
+
+function SectionTransition({ ref, direction, animateEntry, busy, children }: { ref?: Ref<HTMLDivElement>; direction: number; animateEntry: boolean; busy?: boolean; children: ReactNode }) {
+  const isPresent = useIsPresent();
+  return <motion.div ref={ref} data-testid={isPresent ? "panel-section" : undefined} aria-hidden={isPresent ? undefined : true} inert={!isPresent} aria-busy={busy} custom={direction} variants={sectionVariants} initial={animateEntry ? "enter" : false} animate="center" exit="exit" className={isPresent ? undefined : "pointer-events-none"}>{children}</motion.div>;
+}
+
 function Navigation({ mobile = false, section, navigate }: { mobile?: boolean; section: Section; navigate: (section: Section) => void }) {
   return <nav aria-label={mobile ? "Secciones del panel móvil" : "Secciones del panel"} className="grid gap-2">
     {sections.map((item) => <button key={item.id} type="button" aria-current={section === item.id ? "page" : undefined} onClick={() => navigate(item.id)} className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-sm transition-colors focus-visible:outline-mint! motion-reduce:transition-none ${section === item.id ? "bg-mint font-semibold text-deep" : "text-mint hover:bg-forest"}`}>
@@ -133,6 +153,13 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
   );
   const validInitialMap = resources.maps.some((item) => item.id === initialMapId) ? initialMapId : undefined;
   const [section, setSection] = useState<Section>(validInitialMap ? "maps" : "overview");
+  // dirección de la transición según la posición de la sección en el menú (1 baja, -1 sube)
+  const [previousSection, setPreviousSection] = useState(section);
+  const [direction, setDirection] = useState(1);
+  if (previousSection !== section) {
+    setPreviousSection(section);
+    setDirection(sectionOrder(section) >= sectionOrder(previousSection) ? 1 : -1);
+  }
   const [mapId, setMapId] = useState(validInitialMap ?? resources.maps[0]?.id ?? "");
   const [areaId, setAreaId] = useState<string | undefined>(initialAreaId);
   const [moduleId, setModuleId] = useState<string>();
@@ -221,11 +248,12 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
           <div className="mt-8 flex flex-1 flex-col"><SidebarFooter company={identity.company} sessionAction={sessionAction} /></div>
         </div>
       </dialog>
-      <main id="main-content" className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col px-5 pt-7 pb-8 sm:px-8 sm:pt-9 xl:px-12">
+      <main id="main-content" className="relative mx-auto flex w-full max-w-[1480px] flex-1 flex-col px-5 pt-7 pb-8 sm:px-8 sm:pt-9 xl:px-12">
         {preview && <Alert className="mb-7" variant="info" title="Demostración del panel">Mapas, módulos y actividad de ejemplo. Los cambios no se guardan.</Alert>}
         <div className="mb-7"><p className={small}>{preview ? "Organización de ejemplo" : "Tu espacio en SCRE"}</p><h1 ref={heading} tabIndex={-1} className="mt-3 w-fit text-3xl font-medium tracking-tight sm:text-4xl">{active.label}</h1><p className="mt-3 text-sm leading-7">{active.description}</p></div>
         {recursosQuery.isError && (section === "overview" || section === "maps") && <QueryErrorAlert error={recursosQuery.error} title="No se pudieron actualizar los mapas y áreas" hasData retrying={recursosQuery.isFetching} onRetry={() => void recursosQuery.refetch()} />}
-        <motion.div key={section} data-testid="panel-section" aria-busy={(section === "overview" || section === "maps") && recursosQuery.isFetching ? true : undefined} initial={!hydrated || reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
+        <SectionPresence reduced={Boolean(reducedMotion)} direction={direction}>
+        <SectionTransition key={section} direction={direction} animateEntry={hydrated && !reducedMotion} busy={(section === "overview" || section === "maps") && recursosQuery.isFetching ? true : undefined}>
           {section === "overview" && <div className="grid gap-6">
             <Card role="region" aria-label="Resumen de organización" className="min-w-0" style={{ padding: spacing.lg, borderColor: colors.borderSubtle }}><div className="flex flex-wrap items-start justify-between gap-4"><div className="min-w-0"><h2 className="break-words text-xl font-medium">Bienvenido, {identity.name}.</h2><p className="mt-2 break-words text-sm leading-6">{identity.company} · {identity.location}</p></div><span className="rounded-full border border-forest px-3 py-2 text-xs">{preview ? "Recursos de ejemplo" : "Mapas en solo lectura"}</span></div></Card>
             {/* Excepción nativa: tarjetas de resumen que navegan a una sección (etiqueta, número e icono) */}
@@ -269,7 +297,8 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
             </Card>
           </div>}
           {section === "account" && <div className="grid gap-6"><div className="grid items-start gap-6 xl:grid-cols-2"><section className={card}><p className={small}>{preview ? "Empresa ficticia" : "Empresa de tu sesión"}</p><div className="mt-6 flex flex-wrap items-center gap-4">{companyLogo}<h2 className="min-w-0 flex-1 basis-44 break-words text-2xl font-medium">{identity.company}</h2></div><p className="mt-6 flex items-start gap-2 break-words text-sm leading-7"><Icon name="pin" />{identity.location}</p></section><section className={card}><p className={small}>{preview ? "Cuenta ficticia" : "Cuenta de tu sesión"}</p><h2 className="mt-3 text-xl font-medium">Datos del administrador</h2><dl className="mt-6 grid gap-5">{[["Nombre", identity.name], ["Correo", identity.email], ["Rol", identity.role]].map(([label, value]) => <div key={label}><dt className="text-xs">{label}</dt><dd className="mt-2 break-all text-sm font-medium leading-6">{value}</dd></div>)}</dl><p className="mt-6 border-t border-forest/30 pt-4 text-xs leading-6">Vista de consulta. La edición de los datos de la empresa y la cuenta aún no está disponible.</p></section></div><AdminCrudSection preview={preview} currentEmail={identity.email} currentRole={identity.roleCode} canManageInitial={canManageAdmins} /></div>}
-        </motion.div>
+        </SectionTransition>
+        </SectionPresence>
         <footer className="mt-auto flex flex-wrap justify-between gap-3 border-t border-forest/30 pt-5 text-xs leading-6"><span>SCRE · Sistema modular</span><span>{preview ? "Consulta de recursos de ejemplo" : "Seguridad por diseño."}</span></footer>
       </main>
     </div>
