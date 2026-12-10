@@ -56,7 +56,10 @@ it("la pantalla de verificacion muestra el correo enmascarado y no ofrece 'no te
   expect(screen.queryByText(/no tengo acceso|no tienes acceso|ya no tienes/i)).toBeNull();
   expect(screen.getByRole("button", { name: "Contactar soporte" })).toBeTruthy();
   expect((screen.getByRole("button", { name: "Verificar" }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole("button", { name: /Reenviar en/ }).className).toContain("disabled:border-solid");
+  // botón de la biblioteca: deshabilitado de verdad y con borde sólido (no se comunica solo con un borde punteado)
+  const reenviar = screen.getByRole("button", { name: /Reenviar en/ }) as HTMLButtonElement;
+  expect(reenviar.disabled).toBe(true);
+  expect(reenviar.style.border).toContain("solid");
 });
 
 it("solo permite reenviar tras la espera y la muestra como cuenta regresiva", () => {
@@ -199,4 +202,36 @@ it("Log-In ofrece el enlace de recuperacion y muestra el aviso tras restablecer"
   expect(screen.queryByText("Contraseña actualizada")).toBeNull();
   rerender(<LoginForm passwordReset />);
   expect(screen.getByText("Contraseña actualizada")).toBeTruthy();
+});
+
+it("al corregir la confirmación el error desaparece sin esperar a que el campo pierda el foco", async () => {
+  render(<NewPasswordForm />);
+  const nueva = screen.getByLabelText("Nueva contraseña", { exact: true });
+  const confirmar = screen.getByLabelText("Confirmar contraseña");
+  fireEvent.change(nueva, { target: { value: "corta" } });
+  fireEvent.change(confirmar, { target: { value: "otra" } });
+  const submitButton = screen.getByRole("button", { name: /Guardar contraseña/ }) as HTMLButtonElement;
+  await waitFor(() => expect(submitButton.disabled).toBe(false));
+  fireEvent.click(submitButton);
+  await screen.findAllByText("Las contraseñas no coinciden.");
+
+  const clave = "Una frase nueva de prueba 1!";
+  // como en el navegador: escribir en un campo y pasar al siguiente dispara blur
+  fireEvent.focus(nueva);
+  fireEvent.change(nueva, { target: { value: clave } });
+  fireEvent.blur(nueva);
+  fireEvent.focus(confirmar);
+  fireEvent.change(confirmar, { target: { value: clave } });
+  // sin blur: si el error siguiera visible, al pulsar Guardar el botón se movería bajo el puntero
+  await waitFor(() => expect(screen.queryByText("Las contraseñas no coinciden.")).toBeNull());
+});
+
+it("el botón de envío no roba el foco al presionarlo, para que validar el campo activo no lo mueva bajo el puntero", () => {
+  render(<NewPasswordForm />);
+  const confirmar = screen.getByLabelText("Confirmar contraseña");
+  confirmar.focus();
+  const guardar = screen.getByRole("button", { name: /Guardar contraseña/ });
+  // fireEvent devuelve false cuando el manejador llamó preventDefault
+  expect(fireEvent.mouseDown(guardar)).toBe(false);
+  expect(document.activeElement).toBe(confirmar);
 });

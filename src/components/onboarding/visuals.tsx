@@ -169,13 +169,14 @@ export function AuthShell({
           <span className="eyebrow">
             <span className="status-dot" /> UNA VISIÓN CONECTADA
           </span>
-          <h2>
+          {/* Lema decorativo: no es encabezado para que el h1 del formulario abra la jerarquía */}
+          <p className="aside-title">
             Tu organización.
             <br />
             Tu territorio.
             <br />
             <em>Una nueva perspectiva.</em>
-          </h2>
+          </p>
           <p>
             La base para conectar tu empresa con el valor de la información
             geográfica.

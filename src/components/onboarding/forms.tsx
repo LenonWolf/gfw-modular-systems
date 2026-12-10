@@ -22,6 +22,7 @@ import {
   type Registration,
 } from "@/lib/validation/onboarding";
 import { Alert, Button, Input } from "@lenonwolf/scre-design-system";
+import { submitButtonClass, submitButtonStyle, conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { validateLogo } from "@/lib/validation/logo";
 import { Icon } from "./visuals";
 import { PasswordStrength } from "./password-strength";
@@ -145,6 +146,7 @@ export function Field({
             style={type === "password" ? { paddingRight: "75px" } : undefined}
           />
         )}
+        {/* Excepción nativa: interruptor con solo icono y aria-pressed dentro del campo */}
         {type === "password" && (
           <button
             className="password-toggle absolute right-0 top-0 inline-flex min-h-11 min-w-11 items-center justify-center bg-transparent px-1 text-deep"
@@ -402,16 +404,11 @@ export function LoginForm({ passwordReset = false }: { passwordReset?: boolean }
             ¿Olvidaste tu contraseña?
           </Link>
           <Button
-            className="button submit-button"
-            type="submit"
+            className={submitButtonClass}
+            type="submit" onMouseDown={conservarFocoAlPulsar}
             disabled={!hydrated || busy}
             loading={busy}
-            style={{
-              width: "100%",
-              minHeight: "48px",
-              fontSize: "12px",
-              padding: "12px 20px",
-            }}
+            style={submitButtonStyle}
           >
             {busy ? "Iniciando sesión…" : "Iniciar sesión"} <Icon name="arrow" />
           </Button>
@@ -969,13 +966,14 @@ export function RegistrationForm() {
                     />
                   </div>
                   {(logo || logoError || busy) && (
-                    <button
+                    <Button
                       type="button"
-                      className="remove-logo"
+                      variant="secondary"
                       onClick={removeLogo}
+                      aria-label="Quitar logo"
                     >
                       Quitar
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {busy && (
@@ -1018,9 +1016,9 @@ export function RegistrationForm() {
           )}
           <div className="form-actions mt-[18px] flex items-center gap-2.5 min-[541px]:gap-[17px]">
             {step === 1 && (
-              <button
+              <Button
                 type="button"
-                className="back-button"
+                variant="secondary"
                 disabled={busy}
                 // evita que el campo enfocado valide al perder el foco y desplace el botón antes del clic
                 onMouseDown={(event) => event.preventDefault()}
@@ -1030,19 +1028,14 @@ export function RegistrationForm() {
                 }}
               >
                 <Icon name="back" /> Atrás
-              </button>
+              </Button>
             )}
             <Button
-              className="button submit-button"
-              type="submit"
+              className={submitButtonClass}
+              type="submit" onMouseDown={conservarFocoAlPulsar}
               disabled={!hydrated || busy || success}
               loading={busy}
-              style={{
-                width: "100%",
-                minHeight: "48px",
-                fontSize: "12px",
-                padding: "12px 20px",
-              }}
+              style={submitButtonStyle}
             >
               {busy
                 ? (sending ? "Registrando…" : "Validando…")

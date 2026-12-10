@@ -156,13 +156,14 @@ export function ToastViewport() {
               </p>
             )}
           </div>
+          {/* Excepción nativa: cerrar con solo icono */}
           <button
             type="button"
             onClick={dismissToast}
             aria-label="Cerrar notificación"
-            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-mint/40 px-2 text-xs text-mint transition-colors hover:bg-forest focus-visible:outline-mint! motion-reduce:transition-none"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-mint/40 px-2 text-xs text-mint transition-colors hover:bg-forest focus-visible:outline-mint! motion-reduce:transition-none"
           >
-            ✕
+            <span aria-hidden="true">✕</span>
           </button>
         </motion.div>
       )}

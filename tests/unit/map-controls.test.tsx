@@ -157,8 +157,40 @@ it("bloquea reducir el área si hay figuras fuera", async () => {
   fireEvent.change(screen.getByLabelText("Ancho del mapa"), { target: { value: "240" } });
   fireEvent.change(screen.getByLabelText("Alto del mapa"), { target: { value: "240" } });
   fireEvent.click(screen.getByRole("button", { name: "Aplicar tamaño" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/hay figuras fuera/);
   expect(onSize).not.toHaveBeenCalled();
-  expect(screen.getByRole("alert").textContent).toMatch(/hay figuras fuera/);
+});
+
+it("valida el tamaño personalizado con Zod y asocia el error a cada campo", async () => {
+  const { onSize } = renderControls();
+  await screen.findByText(/Listo\. Pulsa/);
+  onSize.mockClear();
+  fireEvent.change(screen.getByLabelText("Tamaño del mapa"), { target: { value: "custom" } });
+  fireEvent.change(screen.getByLabelText("Ancho del mapa"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Alto del mapa"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar tamaño" }));
+  const ancho = screen.getByLabelText("Ancho del mapa");
+  await waitFor(() => expect(ancho.getAttribute("aria-invalid")).toBe("true"));
+  expect(document.getElementById(ancho.getAttribute("aria-describedby")!)?.textContent).toMatch(/El ancho debe estar entre/);
+  expect(screen.getByText("Escribe el alto del mapa.")).toBeTruthy();
+  expect(onSize).not.toHaveBeenCalled();
+
+  fireEvent.change(ancho, { target: { value: "1000" } });
+  fireEvent.change(screen.getByLabelText("Alto del mapa"), { target: { value: "700" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar tamaño" }));
+  await waitFor(() => expect(onSize).toHaveBeenLastCalledWith({ width: 1000, height: 700 }));
+});
+
+it("no guarda un mapa sin nombre y enfoca el campo con el error", async () => {
+  renderControls();
+  await screen.findByText(/Listo\. Pulsa/);
+  const name = screen.getByLabelText("Nombre del mapa") as HTMLInputElement;
+  fireEvent.change(name, { target: { value: "   " } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
+  expect(await screen.findByText("Escribe un nombre para el mapa.")).toBeTruthy();
+  expect(name.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(name);
+  expect(mock.save).not.toHaveBeenCalled();
 });
 
 it("traduce los errores de la API al guardar y ofrece reintentar", async () => {

@@ -37,3 +37,20 @@ Este repositorio opera bajo una estricta Política de Desarrollo Seguro. Todos l
 ## PWA y accesibilidad
 
 Consulta la [guía de PWA y verificación de accesibilidad](docs/pwa-and-accessibility.md) para conocer la estrategia offline, instalación, actualizaciones y lista de comprobación.
+
+### Pruebas de accesibilidad
+
+```bash
+npm run test:a11y
+```
+
+Ejecuta `tests/e2e/accessibility.spec.ts` con [axe](https://github.com/dequelabs/axe-core-npm/tree/develop/packages/playwright) (`wcag2a`, `wcag2aa`, `wcag21aa`, `wcag22aa`) y falla con violaciones `serious` o `critical`. Revisa las rutas públicas y el panel de demostración (`/preview/panel`, cada sección a 1440 y 375 px).
+
+`/panel` y `/mapa` validan la sesión contra la base, así que necesitan una cuenta de pruebas. Sin estas variables, esas pruebas (y las de `mapa-area` y `panel-area-edit`) se omiten con un aviso:
+
+```bash
+E2E_ADMIN_EMAIL=cuenta-de-pruebas@empresa.com
+E2E_ADMIN_PASSWORD=********
+```
+
+Los colores de la app se comparan con los de la biblioteca en `tests/unit/design-tokens.test.ts` (`npm test`). Las pruebas manuales (teclado, lector de pantalla, Lighthouse) se registran en la [guía de PWA y accesibilidad](docs/pwa-and-accessibility.md).

@@ -167,3 +167,18 @@ it("pide confirmación antes de revelar ambas contraseñas", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirmar mostrar confirmar contraseña" }));
   expect(confirmar.type).toBe("text");
 });
+
+it("muestra el error de la consulta y permite volver a comprobar sin recargar", async () => {
+  mocks.fetch
+    .mockImplementationOnce(() => respuesta(500, { error: "El servicio de invitaciones no responde." }))
+    .mockImplementationOnce(() =>
+      respuesta(200, { valido: true, nombreAdmin: "Valeria Operación", empresa: "Empresa Demo" }),
+    );
+  render(<ActivarCuentaForm token="token-invitacion" />);
+
+  expect((await screen.findByRole("alert")).textContent).toBe("El servicio de invitaciones no responde.");
+  fireEvent.click(screen.getByRole("button", { name: /Volver a comprobar/ }));
+
+  expect(await screen.findByText(/Hola Valeria Operación/)).toBeTruthy();
+  expect(mocks.fetch).toHaveBeenCalledTimes(2);
+});

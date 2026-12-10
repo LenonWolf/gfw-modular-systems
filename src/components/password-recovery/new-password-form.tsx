@@ -11,6 +11,8 @@ import type { Errors } from "@/lib/contracts/onboarding";
 import { nuevaContraseniaSchema } from "@/lib/contracts/password-recovery";
 import { ErrorSummary, Field, useHydrated } from "@/components/onboarding/forms";
 import { PasswordStrength } from "@/components/onboarding/password-strength";
+import { Button } from "@lenonwolf/scre-design-system";
+import { submitButtonClass, submitButtonStyle, conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { Icon } from "@/components/onboarding/visuals";
 import { RecoveryFailure, restablecer } from "@/lib/client/password-recovery";
 
@@ -42,7 +44,13 @@ export function NewPasswordForm() {
     reset,
     setError,
     setValue,
+    trigger,
   } = form;
+  // "no coinciden" depende de los dos campos: tras el primer envío, cambiar cualquiera de
+  // los dos vuelve a validar la confirmación con los valores actuales
+  const revalidarConfirmacion = () => {
+    if (formState.isSubmitted) void trigger("confirmarContrasenia");
+  };
   const nuevaContrasenia =
     useWatch({ control, name: "contrasenia" }) ?? "";
   const resetMutation = useMutation({
@@ -137,6 +145,7 @@ export function NewPasswordForm() {
                   field.onChange(value);
                   clearErrors("contrasenia");
                   clearErrors("root.server");
+                  revalidarConfirmacion();
                 }}
                 onBlur={field.onBlur}
                 inputRef={field.ref}
@@ -161,6 +170,7 @@ export function NewPasswordForm() {
                 onChange={(value) => {
                   field.onChange(value);
                   clearErrors("root.server");
+                  revalidarConfirmacion();
                 }}
                 onBlur={field.onBlur}
                 inputRef={field.ref}
@@ -169,9 +179,9 @@ export function NewPasswordForm() {
               />
             )}
           />
-          <button className="button submit-button" type="submit" disabled={!hydrated || busy}>
+          <Button className={submitButtonClass} style={submitButtonStyle} type="submit" onMouseDown={conservarFocoAlPulsar} variant="primary" disabled={!hydrated} loading={busy}>
             {busy ? "Guardando…" : "Guardar contraseña"} <Icon name="arrow" />
-          </button>
+          </Button>
         </fieldset>
       </form>
       <p className="form-note">

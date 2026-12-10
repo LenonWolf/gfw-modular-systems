@@ -1,5 +1,7 @@
 "use client";
 
+import { Button, Input } from "@lenonwolf/scre-design-system";
+import { conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { useEffect, useId } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -68,15 +70,15 @@ export function SelectionSizeControl({
           </p>
         </div>
 
-        <label className="flex flex-col gap-1 text-xs font-medium" htmlFor={`${id}-width`}>
-          Ancho (X)
+        <div className="flex flex-col gap-1 text-xs font-medium">
           <Controller
             name="width"
             control={control}
             render={({ field }) => (
-              <input
+              <Input
                 {...field}
                 id={`${id}-width`}
+                label="Ancho (X)"
                 type="number"
                 inputMode="numeric"
                 min={MIN_RESIZE_SIZE}
@@ -84,7 +86,9 @@ export function SelectionSizeControl({
                 disabled={disabled}
                 aria-invalid={Boolean(errors.width)}
                 aria-describedby={[currentId, hintId, errors.width ? widthErrorId : ""].filter(Boolean).join(" ")}
-                className="min-h-11 w-24 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-deep disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
+                fullWidth={false}
+                style={{ width: "6rem" }}
+                error={Boolean(errors.width)}
                 onChange={(event) => {
                   field.onChange(event);
                   onDraftChange({ width: event.target.value, height: getValues("height") });
@@ -92,7 +96,7 @@ export function SelectionSizeControl({
               />
             )}
           />
-        </label>
+        </div>
         {errors.width?.message && (
           <p id={widthErrorId} className="field-error w-full" role="alert">
             <span aria-hidden="true">!</span>
@@ -100,15 +104,15 @@ export function SelectionSizeControl({
           </p>
         )}
 
-        <label className="flex flex-col gap-1 text-xs font-medium" htmlFor={`${id}-height`}>
-          Alto (Y)
+        <div className="flex flex-col gap-1 text-xs font-medium">
           <Controller
             name="height"
             control={control}
             render={({ field }) => (
-              <input
+              <Input
                 {...field}
                 id={`${id}-height`}
+                label="Alto (Y)"
                 type="number"
                 inputMode="numeric"
                 min={MIN_RESIZE_SIZE}
@@ -116,7 +120,9 @@ export function SelectionSizeControl({
                 disabled={disabled}
                 aria-invalid={Boolean(errors.height)}
                 aria-describedby={[currentId, hintId, errors.height ? heightErrorId : ""].filter(Boolean).join(" ")}
-                className="min-h-11 w-24 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-deep disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
+                fullWidth={false}
+                style={{ width: "6rem" }}
+                error={Boolean(errors.height)}
                 onChange={(event) => {
                   field.onChange(event);
                   onDraftChange({ width: getValues("width"), height: event.target.value });
@@ -124,7 +130,7 @@ export function SelectionSizeControl({
               />
             )}
           />
-        </label>
+        </div>
         {errors.height?.message && (
           <p id={heightErrorId} className="field-error w-full" role="alert">
             <span aria-hidden="true">!</span>
@@ -132,13 +138,9 @@ export function SelectionSizeControl({
           </p>
         )}
 
-        <button
-          type="submit"
-          disabled={disabled}
-          className="min-h-11 rounded-lg bg-forest px-4 py-2 text-sm font-medium text-mint transition-colors enabled:hover:bg-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-deep disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
-        >
+        <Button type="submit" onMouseDown={conservarFocoAlPulsar} variant="primary" disabled={disabled}>
           Aplicar tamaño
-        </button>
+        </Button>
 
         <p id={hintId} className="w-full text-xs text-deep/80">
           La selección se escala desde su esquina superior izquierda.

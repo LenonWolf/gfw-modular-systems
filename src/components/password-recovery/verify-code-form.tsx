@@ -10,15 +10,8 @@ import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { RefreshCwIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Button, Card } from "@lenonwolf/scre-design-system";
+import { submitButtonStyle, conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import {
   InputOTP,
@@ -162,39 +155,37 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
   }
 
   return (
-    <Card className="mx-auto w-full max-w-md border border-border bg-sage ring-0">
+    <Card className="mx-auto w-full max-w-md">
       <form
         noValidate
         onSubmit={verificar}
         aria-busy={busy}
       >
-        <CardHeader>
+        <header className="grid gap-2">
           <span className="eyebrow">VERIFICACIÓN</span>
-          <CardTitle>
-            <h1 className="m-0 text-2xl font-medium tracking-tight">Verifica tu identidad</h1>
-          </CardTitle>
-          <CardDescription className="text-deep">
+          <h1 className="m-0 text-2xl font-medium tracking-tight">Verifica tu identidad</h1>
+          <p className="text-sm leading-6 text-deep">
             Escribe el código de 6 dígitos que enviamos a{" "}
             <span className="font-semibold">{maskedEmail}</span>. Vence en 10 minutos.
-          </CardDescription>
+          </p>
           <Link
             href="/recuperar-contrasena"
             className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
           >
             Cambiar correo
           </Link>
-        </CardHeader>
-        <CardContent className="mt-4">
+        </header>
+        <div className="mt-4">
           <Field>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <FieldLabel htmlFor="codigo-verificacion">Código de verificación</FieldLabel>
               <Button
                 ref={botonReenviar}
                 type="button"
-                variant="outline"
-                size="xs"
-                className="h-11 min-h-11 px-3 text-xs disabled:border-solid"
-                disabled={!hydrated || espera > 0 || reenviando}
+                variant="secondary"
+                style={{ minHeight: "44px", padding: "8px 12px", fontSize: "12px" }}
+                disabled={!hydrated || espera > 0}
+                loading={reenviando}
                 onClick={reenviar}
               >
                 <RefreshCwIcon aria-hidden="true" />
@@ -278,28 +269,31 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
               </p>
             )}
           </Field>
-        </CardContent>
-        <CardFooter className="mt-4 flex-col items-stretch gap-3 border-border bg-transparent">
+        </div>
+        <div className="mt-4 flex flex-col items-stretch gap-3">
           <Field>
             <Button
-              type="submit"
-              className="h-12 w-full text-sm disabled:border-solid"
-              disabled={!hydrated || busy || agotado || codigo.length !== CODIGO_LONGITUD}
+              type="submit" onMouseDown={conservarFocoAlPulsar}
+              variant="primary"
+              style={submitButtonStyle}
+              disabled={!hydrated || agotado || codigo.length !== CODIGO_LONGITUD}
+              loading={busy}
             >
               {busy ? "Verificando…" : "Verificar"}
             </Button>
             <div className="text-sm text-deep">
               ¿Problemas para iniciar sesión?{" "}
-              <button
+              <Button
                 ref={botonSoporte}
                 type="button"
-                className="inline-flex min-h-11 items-center underline underline-offset-4 transition-colors hover:text-forest"
+                variant="secondary"
+                style={{ minHeight: "44px", padding: "8px 12px", fontSize: "12px" }}
                 aria-expanded={soporte}
                 aria-controls="soporte-panel"
                 onClick={() => setSoporte((abierto) => !abierto)}
               >
                 Contactar soporte
-              </button>
+              </Button>
               {soporte && (
                 <div
                   id="soporte-panel"
@@ -317,7 +311,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
               )}
             </div>
           </Field>
-        </CardFooter>
+        </div>
       </form>
     </Card>
   );

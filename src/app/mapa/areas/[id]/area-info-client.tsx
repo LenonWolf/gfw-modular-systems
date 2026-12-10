@@ -16,6 +16,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { FaArrowLeft, FaImage, FaTrashCan } from "react-icons/fa6";
+import { Button, Input } from "@lenonwolf/scre-design-system";
+import { conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import { CompassRose } from "@/components/map/compass-rose";
 import { StatusMessage } from "@/components/ui/status-message";
 import { failure, messageFor, progress, success } from "@/lib/client/user-messages";
@@ -87,7 +89,7 @@ function SavedAreaInfoClient({ areaId, mapId }: { areaId: string; mapId: string 
   if (!record) return <div className="mx-auto max-w-5xl px-5 py-10 text-deep" aria-busy={isPending}>
     <Link href={backHref} className="inline-flex min-h-11 items-center rounded-lg border border-forest px-4 py-2 text-sm hover:bg-mint motion-reduce:transition-none">Volver al panel</Link>
     <StatusMessage className="mt-6" message={isError ? failure(messageFor(loadError, "area-load").text) : progress("Cargando información del área…")}>
-      {isError && <button type="button" onClick={() => void refetch()} className="map-feedback-action">Reintentar</button>}
+      {isError && <Button type="button" variant="secondary" onClick={() => void refetch()} className="map-feedback-action">Reintentar</Button>}
     </StatusMessage>
   </div>;
   return <AreaInfoForm area={{ id: record.idArea, name: record.nombre, description: record.descripcion, imageDataUrl: record.imagen ? `/api/mapas/imagen?path=${encodeURIComponent(record.imagen)}` : null }}
@@ -301,27 +303,28 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button
+            <Button
               type="button"
-              disabled={status === "saving" || preparingImage}
+              variant="secondary"
+              disabled={status === "saving"}
+              loading={preparingImage}
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-11 rounded-lg border border-forest bg-sage px-4 py-2 text-sm font-medium transition-colors hover:bg-mint motion-reduce:transition-none"
             >
               {imageDataUrl ? "Cambiar imagen" : "Añadir imagen"}
-            </button>
+            </Button>
             {imageDataUrl && (
-              <button
+              <Button
                 type="button"
+                variant="secondary"
                 disabled={status === "saving" || preparingImage}
                 onClick={() => {
                   setValue("imageDataUrl", null, { shouldDirty: true });
                   setStatus("idle");
                 }}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-forest px-4 py-2 text-sm font-medium transition-colors hover:bg-mint motion-reduce:transition-none"
               >
                 <FaTrashCan aria-hidden="true" />
                 Quitar imagen
-              </button>
+              </Button>
             )}
             <input
               ref={fileInputRef}
@@ -354,9 +357,9 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
             {name.trim() || area.name}
           </h1>
 
-          <label className="mt-6 block text-sm font-medium">
-            Nombre del área
-            <input
+          <div className="mt-6">
+            <Input
+              label="Nombre del área"
               {...nameField}
               type="text"
               value={name}
@@ -370,10 +373,10 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
               maxLength={AREA_NAME_MAX_LENGTH}
               aria-invalid={Boolean(errors.name)}
               aria-describedby={errors.name ? nameErrorId : undefined}
-              className={`mt-2 min-h-11 w-full rounded-lg border bg-sage px-3 py-2 text-sm text-deep ${errors.name ? "border-2 border-error-border" : "border-forest"}`}
+              error={Boolean(errors.name)}
               placeholder="Ej. Recepción"
             />
-          </label>
+          </div>
           {errors.name?.message && (
             <p id={nameErrorId} className="field-error" role="alert">
               <span aria-hidden="true">!</span>
@@ -414,7 +417,7 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
             message={feedbackError ? failure(feedbackError) : status === "saved" ? success(onSave ? "Información guardada." : "Información guardada. Guarda el mapa para confirmar.") : null}
             className="mt-4"
           >
-            {feedbackError && onReload && <button type="button" onClick={() => setConfirmReload(true)} className="map-feedback-action">Recargar área</button>}
+            {feedbackError && onReload && <Button type="button" variant="secondary" onClick={() => setConfirmReload(true)} className="map-feedback-action">Recargar área</Button>}
           </StatusMessage>
           {onReload && <ConfirmDialog open={confirmReload} title="¿Recargar el área?" description="Se descartarán los cambios sin guardar y se mostrará la versión guardada del área."
             confirmLabel="Recargar área" onCancel={() => setConfirmReload(false)} onConfirm={async () => {
@@ -432,13 +435,14 @@ function AreaInfoForm({ area, backHref = "/mapa", onSave, onReload }: { area: Ar
             }} />}
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button
-              type="submit"
-              disabled={status === "saving" || preparingImage}
-              className="min-h-11 rounded-lg bg-forest px-5 py-2 font-medium text-mint transition-colors hover:bg-deep disabled:opacity-60 motion-reduce:transition-none"
+            <Button
+              type="submit" onMouseDown={conservarFocoAlPulsar}
+              variant="primary"
+              disabled={preparingImage}
+              loading={status === "saving"}
             >
               Guardar
-            </button>
+            </Button>
           </div>
         </form>
       </div>
