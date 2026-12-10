@@ -1,5 +1,8 @@
+// @vitest-environment jsdom
 import type { ReactElement } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanup, screen } from "@testing-library/react";
+import { renderWithQueryClient } from "./query-test-utils";
 import { AppError } from "@/lib/errors";
 
 const mocks = vi.hoisted(() => ({ account: vi.fn(), maps: vi.fn(), events: vi.fn(), redirect: vi.fn(), notFound: vi.fn() }));
@@ -7,7 +10,7 @@ const mocks = vi.hoisted(() => ({ account: vi.fn(), maps: vi.fn(), events: vi.fn
 vi.mock("@/lib/server/session", () => ({ authorizedAccount: mocks.account }));
 vi.mock("@/lib/server/panel-mapas", () => ({ mapasDelPanel: mocks.maps }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect, notFound: mocks.notFound }));
-vi.mock("@/lib/server/panel-bitacora", () => ({ eventosDelPanel: mocks.events }));
+vi.mock("@/lib/server/panel-bitacora", () => ({ paginaBitacora: mocks.events }));
 
 import PanelPage from "@/app/panel/page";
 import PanelPreviewPage from "@/app/preview/panel/page";
@@ -17,7 +20,7 @@ beforeEach(() => {
   mocks.maps.mockResolvedValue({ maps: [], areas: [] });
   mocks.redirect.mockImplementation(() => { throw new Error("redirect"); });
   mocks.notFound.mockImplementation(() => { throw new Error("404"); });
-  mocks.events.mockResolvedValue([]);
+  mocks.events.mockResolvedValue({ items: [], nextCursor: null });
 });
 it("projects an authorized account without exposing database IDs or logo storage paths", async () => {
   mocks.account.mockResolvedValue({ idAdmin: "private-id", nombreAdmin: "Cuenta real", correoAdmin: "real@example.com", rolAdmin: "ADMIN_EMPRESA", empresa: { idEmp: "private-company", razonSocial: "Empresa real", estadoEmp: "31", municipioEmp: "31050", logo: "private-storage-key" } });
@@ -29,7 +32,7 @@ it("projects an authorized account without exposing database IDs or logo storage
 it("carga los mapas y la bitácora real de la empresa sin módulos de ejemplo", async () => {
   mocks.account.mockResolvedValue({ idAdmin: "private-id", nombreAdmin: "Cuenta real", correoAdmin: "real@example.com", rolAdmin: "ADMIN_EMPRESA", empresa: { idEmp: "private-company", razonSocial: "Empresa real", estadoEmp: "31", municipioEmp: "31050", logo: null } });
   mocks.maps.mockResolvedValue({ maps: [{ id: "mapa-real", name: "Planta real", description: "Mapa guardado · 900 × 600 px", width: 900, height: 600, shapes: [] }], areas: [] });
-  mocks.events.mockResolvedValue([{ id: "evento-real", actor: "Cuenta real", action: "Creación", entity: "Mapa: Planta real", timestamp: "2026-11-16T00:00:00.000Z" }]);
+  mocks.events.mockResolvedValue({ items: [{ id: "evento-real", actor: "Cuenta real", action: "Creación", entity: "Mapa: Planta real", timestamp: "2026-11-16T00:00:00.000Z" }], nextCursor: null });
   const page = await PanelPage() as ReactElement<{ resources: { maps: unknown[]; modules: unknown; events: unknown[] } }>;
   expect(page.props.resources.maps).toHaveLength(1);
   expect(page.props.resources.events).toHaveLength(1);
@@ -37,7 +40,26 @@ it("carga los mapas y la bitácora real de la empresa sin módulos de ejemplo", 
   expect(JSON.stringify(page.props.resources)).not.toMatch(/demo-|de ejemplo/i);
 
   expect(mocks.maps).toHaveBeenCalledWith("private-company");
-  expect(mocks.events).toHaveBeenCalledWith("private-company", 50);
+  expect(mocks.events).toHaveBeenCalledWith("private-company");
+});
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it("la primera pintura muestra los mapas del servidor sin indicador de carga ni peticiones", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  mocks.account.mockResolvedValue({ idAdmin: "a", nombreAdmin: "Cuenta real", correoAdmin: "real@example.com", rolAdmin: "ADMIN_EMPRESA", empresa: { idEmp: "e", razonSocial: "Empresa real", estadoEmp: "31", municipioEmp: "31050", logo: null } });
+  mocks.maps.mockResolvedValue({ maps: [{ id: "mapa-real", name: "Planta real", description: "Mapa guardado · 900 × 600 px", width: 900, height: 600, shapes: [] }], areas: [] });
+  mocks.events.mockResolvedValue({ items: [], nextCursor: "siguiente" });
+  const page = await PanelPage({ searchParams: Promise.resolve({ mapa: "mapa-real" }) }) as ReactElement<{ eventsCursor: string | null; loadedAt: number }>;
+  expect(page.props.eventsCursor).toBe("siguiente");
+  expect(page.props.loadedAt).toBeTypeOf("number");
+
+  renderWithQueryClient(page);
+  expect(screen.getByRole("heading", { name: "Planta real" })).toBeTruthy();
+  expect(screen.getByTestId("panel-section").getAttribute("aria-busy")).toBeNull();
+  expect(screen.queryByText(/Cargando/)).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it("preserves anonymous redirects, inactive denial and unexpected failures", async () => {

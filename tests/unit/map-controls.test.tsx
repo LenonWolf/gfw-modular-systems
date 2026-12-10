@@ -7,19 +7,25 @@ import { ApiError } from "@/lib/mapas/cloud";
 import { DEFAULT_MAP_SIZE } from "@/lib/mapas/size";
 import type { Shape } from "@/lib/mapas/types";
 const mock = vi.hoisted(() => ({ api: vi.fn(), save: vi.fn(), hydrate: vi.fn(), cache: vi.fn(), cached: vi.fn(), remove: vi.fn() }));
-vi.mock("@/lib/mapas/cloud", () => ({
+// las peticiones pasan por lib/client; el borrador y el guardado siguen en lib/mapas/cloud
+vi.mock("@/lib/client/http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/client/http")>()),
+  api: mock.api,
+}));
+vi.mock("@/lib/client/mapas", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/client/mapas")>()),
+  hydrate: mock.hydrate,
+  deleteMap: mock.remove,
+}));
+vi.mock("@/lib/mapas/cloud", async () => ({
   api: mock.api,
   saveWorkspace: mock.save,
   hydrate: mock.hydrate,
   deleteMap: mock.remove,
   cacheWorkspace: mock.cache,
   cachedWorkspace: mock.cached,
-  ApiError: class ApiError extends Error {
-    constructor(public status: number, message: string) {
-      super(message);
-      this.name = "ApiError";
-    }
-  },
+  // la clase real, para que instanceof funcione igual que en la app
+  ApiError: (await import("@/lib/client/http")).ApiError,
 }));
 const workspace = { owner: "empresa", nombre: "Mi mapa", ancho: 900, alto: 600, shapes: [] };
 const renderControls = (shapes: Shape[] = []) => {
@@ -234,4 +240,113 @@ it("reinicia el editor si se elimina el mapa abierto", async () => {
   expect(mock.remove).toHaveBeenCalledWith("mapa-1");
   expect(replace).toHaveBeenCalledWith([]);
   expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Mi mapa");
+});
+
+const tresMapas = [{ idMapa: "mapa-1", nombre: "Planta" }, { idMapa: "mapa-2", nombre: "Bodega" }, { idMapa: "mapa-3", nombre: "Oficinas" }];
+const opciones = () => Array.from((screen.getByLabelText("Mapas guardados") as HTMLSelectElement).options).map((o) => o.value).filter(Boolean);
+async function confirmarEliminar(id: string) {
+  fireEvent.change(screen.getByLabelText("Mapas guardados"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Eliminar mapa" }));
+}
+
+it("quita el mapa de la lista antes de que responda el servidor y lo devuelve a su lugar si falla", async () => {
+  mock.api.mockResolvedValue(tresMapas);
+  let fallar!: (e: Error) => void;
+  mock.remove.mockImplementation(() => new Promise((_, reject) => { fallar = reject; }));
+  const lock = vi.fn();
+  render(<MapControls owner="empresa" shapes={[]} replace={vi.fn()} lock={lock} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
+  await screen.findByRole("option", { name: "Bodega" });
+  await confirmarEliminar("mapa-2");
+
+  await waitFor(() => expect(opciones()).toEqual(["mapa-1", "mapa-3"]));
+  expect(mock.remove).toHaveBeenCalledWith("mapa-2");
+  expect(screen.getByText("Eliminando el mapa…")).toBeTruthy();
+  expect(lock).toHaveBeenLastCalledWith(true);
+
+  fallar(new ApiError(503, "Servicio no disponible"));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/No se pudo eliminar el mapa/));
+  expect(opciones()).toEqual(["mapa-1", "mapa-2", "mapa-3"]);
+  expect(lock).toHaveBeenLastCalledWith(false);
+});
+
+it("al eliminar invalida la lista de mapas y los recursos del panel", async () => {
+  mock.api.mockResolvedValue(tresMapas);
+  mock.remove.mockResolvedValue(undefined);
+  const { queryClient } = render(<MapControls owner="empresa" shapes={[]} replace={vi.fn()} lock={vi.fn()} background={vi.fn()} size={DEFAULT_MAP_SIZE} onSize={vi.fn()} />);
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  await screen.findByRole("option", { name: "Bodega" });
+  await confirmarEliminar("mapa-2");
+  await screen.findByText("Mapa eliminado correctamente.");
+  expect(screen.getByText("Mapa eliminado correctamente.").closest("[role]")?.getAttribute("role")).toBe("status");
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["mapas"] });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["panel", "recursos"] });
+});
+
+it("deshabilita los controles en conflicto durante cada operación y los habilita al fallar", async () => {
+  mock.api.mockResolvedValue(tresMapas);
+  let fallar!: (e: Error) => void;
+  mock.save.mockImplementation(() => new Promise((_, reject) => { fallar = reject; }));
+  renderControls();
+  await screen.findByRole("option", { name: "Bodega" });
+  fireEvent.change(screen.getByLabelText("Mapas guardados"), { target: { value: "mapa-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar mapa" }));
+
+  const conflictivos = () => ["Nuevo mapa", "Cargar", "Eliminar"].map((name) => screen.getByRole("button", { name }) as HTMLButtonElement);
+  await waitFor(() => expect(conflictivos().every((b) => b.disabled)).toBe(true));
+  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText("Tamaño del mapa") as HTMLSelectElement).disabled).toBe(true);
+
+  fallar(new ApiError(503, "Servicio no disponible"));
+  await screen.findByRole("button", { name: "Reintentar" });
+  expect(conflictivos().every((b) => !b.disabled)).toBe(true);
+  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).disabled).toBe(false);
+});
+
+it("abre siempre la versión guardada más reciente y anuncia el resultado", async () => {
+  const cloud = { idMapa: "mapa-1", nombre: "Planta", version: 3, ancho: 900, alto: 600, imagenMapa: null, figuras: [] };
+  mock.api.mockImplementation((url: string) => Promise.resolve(url.startsWith("/api/mapas?") ? tresMapas : cloud));
+  mock.hydrate.mockReturnValue({ ...workspace, id: "mapa-1", version: 3, nombre: "Planta" });
+  renderControls();
+  await screen.findByRole("option", { name: "Planta" });
+  for (let vez = 1; vez <= 2; vez++) {
+    fireEvent.change(screen.getByLabelText("Mapas guardados"), { target: { value: "mapa-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cargar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Abrir mapa" }));
+    await waitFor(() => expect(mock.api.mock.calls.filter(([url]) => url === "/api/mapas/mapa-1")).toHaveLength(vez));
+    await screen.findByText("Mapa cargado correctamente.");
+  }
+  expect(mock.hydrate).toHaveBeenCalledWith(cloud, "empresa");
+  expect((screen.getByLabelText("Nombre del mapa") as HTMLInputElement).value).toBe("Planta");
+});
+
+it("si abrir falla lo anuncia como alerta y Reintentar repite la misma apertura", async () => {
+  let detalle = 0;
+  mock.api.mockImplementation((url: string) => {
+    if (url.startsWith("/api/mapas?")) return Promise.resolve(tresMapas);
+    detalle += 1;
+    return detalle === 1 ? Promise.reject(new ApiError(503, "Servicio no disponible")) : Promise.resolve({ idMapa: "mapa-3", nombre: "Oficinas", version: 1, ancho: 900, alto: 600, imagenMapa: null, figuras: [] });
+  });
+  mock.hydrate.mockReturnValue({ ...workspace, id: "mapa-3", version: 1, nombre: "Oficinas" });
+  renderControls();
+  await screen.findByRole("option", { name: "Oficinas" });
+  fireEvent.change(screen.getByLabelText("Mapas guardados"), { target: { value: "mapa-3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Abrir mapa" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/No se pudo (abrir|cargar) el mapa/));
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await screen.findByText("Mapa cargado correctamente.");
+  expect(mock.api).toHaveBeenLastCalledWith("/api/mapas/mapa-3", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+});
+
+it("si eliminar falla, Reintentar vuelve a eliminar el mismo mapa", async () => {
+  mock.api.mockResolvedValue(tresMapas);
+  mock.remove.mockRejectedValueOnce(new ApiError(503, "Servicio no disponible")).mockResolvedValueOnce(undefined);
+  renderControls();
+  await screen.findByRole("option", { name: "Oficinas" });
+  await confirmarEliminar("mapa-3");
+  await screen.findByRole("button", { name: "Reintentar" });
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  await screen.findByText("Mapa eliminado correctamente.");
+  expect(mock.remove).toHaveBeenNthCalledWith(2, "mapa-3");
 });

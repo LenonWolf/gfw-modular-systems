@@ -1,6 +1,7 @@
 import "server-only";
 import prisma from "@/lib/prisma";
-import type { PanelEvent } from "@/components/panel/panel-data";
+import type { PaginaBitacora, PanelEvent } from "@/components/panel/panel-data";
+import { BITACORA_LIMITE_DEFECTO, codificarCursor, type AccionBitacora, type CursorBitacora } from "@/lib/validation/panel";
 
 // traduce los codigos guardados en la base a textos para la vista
 const ACCIONES: Record<string, { action: PanelEvent["action"]; entity: string }> = {
@@ -64,12 +65,32 @@ function describir(base: string, d: Detalle) {
   return texto;
 }
 
-// solo lectura y siempre filtrado por la empresa de la sesion
-export async function eventosDelPanel(idEmp: string, limite = 50): Promise<PanelEvent[]> {
+// codigos de la base que corresponden a cada accion filtrable de la vista
+const CODIGOS_POR_ACCION = Object.entries(ACCIONES).reduce<Record<string, string[]>>((grupos, [codigo, { action }]) => {
+  (grupos[action] ??= []).push(codigo);
+  return grupos;
+}, {});
+
+export type { PaginaBitacora };
+export type OpcionesBitacora = { accion?: AccionBitacora; cursor?: CursorBitacora; limite?: number };
+
+// solo lectura y siempre filtrado por la empresa de la sesion.
+// El orden (fecha desc, id asc) es total, asi el cursor no repite ni salta eventos con la misma fecha.
+export async function paginaBitacora(
+  idEmp: string,
+  { accion = "Todas", cursor, limite = BITACORA_LIMITE_DEFECTO }: OpcionesBitacora = {},
+): Promise<PaginaBitacora> {
   const filas = await prisma.bitacora.findMany({
-    where: { idEmp },
+    where: {
+      idEmp,
+      ...(accion !== "Todas" ? { accionBit: { in: CODIGOS_POR_ACCION[accion] ?? [] } } : {}),
+      ...(cursor
+        ? { OR: [{ fechaBit: { lt: cursor.fecha } }, { fechaBit: cursor.fecha, idBit: { gt: cursor.id } }] }
+        : {}),
+    },
     orderBy: [{ fechaBit: "desc" }, { idBit: "asc" }],
-    take: limite,
+    // una fila extra indica si hay otra pagina sin hacer un conteo aparte
+    take: limite + 1,
     select: {
       idBit: true,
       accionBit: true,
@@ -79,14 +100,19 @@ export async function eventosDelPanel(idEmp: string, limite = 50): Promise<Panel
     },
   });
 
-  return filas.map((fila) => {
-    const info = ACCIONES[fila.accionBit] ?? { action: "Otro" as const, entity: fila.accionBit };
-    return {
-      id: fila.idBit,
-      actor: fila.administrador.nombreAdmin,
-      action: info.action,
-      entity: describir(info.entity, leerDetalle(fila.historialBit)),
-      timestamp: fila.fechaBit.toISOString(),
-    };
-  });
+  const visibles = filas.slice(0, limite);
+  const ultima = visibles.at(-1);
+  return {
+    items: visibles.map((fila) => {
+      const info = ACCIONES[fila.accionBit] ?? { action: "Otro" as const, entity: fila.accionBit };
+      return {
+        id: fila.idBit,
+        actor: fila.administrador.nombreAdmin,
+        action: info.action,
+        entity: describir(info.entity, leerDetalle(fila.historialBit)),
+        timestamp: fila.fechaBit.toISOString(),
+      };
+    }),
+    nextCursor: filas.length > limite && ultima ? codificarCursor({ fecha: ultima.fechaBit, id: ultima.idBit }) : null,
+  };
 }

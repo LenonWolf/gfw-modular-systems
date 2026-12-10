@@ -44,6 +44,8 @@ export type PanelEvent = {
   action: "Creación" | "Actualización" | "Eliminación" | "Consulta" | "Acceso" | "Seguridad" | "Otro";
   entity: string; timestamp: string;
 };
+// una página de la bitácora; nextCursor es null al llegar al final del historial
+export type PaginaBitacora = { items: PanelEvent[]; nextCursor: string | null };
 export type PanelAdmin = {
   idAdmin: string;
   nombreAdmin: string;

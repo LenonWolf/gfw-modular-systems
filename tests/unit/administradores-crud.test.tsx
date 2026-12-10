@@ -1304,4 +1304,34 @@ describe("Componente UI AdminCrudSection", () => {
     });
     dismissToast();
   });
+
+  it("deriva el aviso del error de la mutación: desaparece al reintentar y al cerrarlo", async () => {
+    const respuesta = (status: number, cuerpo: unknown) => Promise.resolve({ ok: status < 400, status, json: async () => cuerpo });
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => respuesta(500, { error: "No se pudo actualizar el rol." }))
+      .mockImplementationOnce(() => respuesta(200, { administrador: { ...initialAdmins[1], rolAdmin: "ADMIN_EMPRESA" } }))
+      .mockImplementation(() => respuesta(500, { error: "No se pudo actualizar el rol." }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <AdminCrudSection currentEmail="superadmin@empresa.com" currentRole="SUPERADMIN" canManageInitial initialAdmins={initialAdmins} />,
+    );
+    const roleSelect = screen.getByLabelText("Cambiar rol de Valeria Operación") as HTMLSelectElement;
+    fireEvent.change(roleSelect, { target: { value: "ADMIN_EMPRESA" } });
+    const alerta = await screen.findByText("No se pudo actualizar el rol.");
+    await waitFor(() => expect(roleSelect.value).toBe("OPERADOR"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    // al reintentar, el aviso anterior se va de inmediato, antes de la respuesta
+    await waitFor(() => expect(alerta.isConnected).toBe(false));
+    await waitFor(() => expect(roleSelect.value).toBe("ADMIN_EMPRESA"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ accion: "cambiar_rol", rolAdmin: "ADMIN_EMPRESA" });
+    expect(screen.queryByText("No se pudo actualizar el rol.")).toBeNull();
+
+    fireEvent.change(roleSelect, { target: { value: "OPERADOR" } });
+    await screen.findByText("No se pudo actualizar el rol.");
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    await waitFor(() => expect(screen.queryByText("No se pudo actualizar el rol.")).toBeNull());
+    dismissToast();
+  });
 });
