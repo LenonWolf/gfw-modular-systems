@@ -10,12 +10,6 @@ import {
   type FormEvent,
 } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  useIsMutating,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -31,7 +25,6 @@ import { Icon } from "@/components/onboarding/visuals";
 import { showToast } from "@/components/ui/toast";
 import {
   crearAdministradorSchema,
-  type CrearAdministradorInput,
   type RolAsignable,
 } from "@/lib/validation/administradores";
 import {
@@ -39,41 +32,15 @@ import {
   rolesInferiores,
   type RolAdministrador,
 } from "@/lib/admin-roles";
-import { queryKeys } from "@/lib/query/query-keys";
-import { demoAdmins, type PanelAdmin } from "./panel-data";
+import {
+  AdminRequestError,
+  type AdministradoresResponse,
+} from "@/lib/client/administradores";
+import { useAdministradores } from "@/hooks/use-administradores";
+import type { PanelAdmin } from "./panel-data";
 
 const field = "mt-2 min-h-11 w-full min-w-0 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep";
 const small = "font-mono text-xs uppercase tracking-widest";
-
-type AdministradoresResponse = {
-  administradores: PanelAdmin[];
-  currentAdminId?: string;
-  canManage?: boolean;
-};
-
-type AdminMutationContext = {
-  previous: AdministradoresResponse | undefined;
-  optimisticId?: string;
-};
-
-type CrearAdministradorVariables = {
-  datos: CrearAdministradorInput;
-  optimisticId: string;
-};
-
-type ActualizarAdministradorVariables =
-  | { idAdmin: string; accion: "desbloquear" }
-  | { idAdmin: string; accion: "cambiar_rol"; rolAdmin: RolAsignable };
-
-class AdminRequestError extends Error {
-  constructor(
-    message: string,
-    public status?: number,
-  ) {
-    super(message);
-    this.name = "AdminRequestError";
-  }
-}
 
 type AdminRowProps = {
   admin: PanelAdmin;
@@ -90,91 +57,6 @@ type AdminRowProps = {
   onResendInvitation: (admin: PanelAdmin) => void;
   onDelete: (admin: PanelAdmin, trigger: HTMLButtonElement) => void;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isPanelAdmin(value: unknown): value is PanelAdmin {
-  if (!isRecord(value)) return false;
-  const validRole =
-    value.rolAdmin === "SUPERADMIN" ||
-    value.rolAdmin === "ADMIN_EMPRESA" ||
-    value.rolAdmin === "OPERADOR";
-  const validLockedUntil =
-    value.bloqueadoHasta === undefined ||
-    value.bloqueadoHasta === null ||
-    typeof value.bloqueadoHasta === "string" ||
-    value.bloqueadoHasta instanceof Date;
-  return (
-    typeof value.idAdmin === "string" &&
-    typeof value.nombreAdmin === "string" &&
-    typeof value.correoAdmin === "string" &&
-    validRole &&
-    typeof value.esEncargado === "boolean" &&
-    (value.cuentaActivada === undefined ||
-      typeof value.cuentaActivada === "boolean") &&
-    (value.intentosFallidos === undefined ||
-      typeof value.intentosFallidos === "number") &&
-    validLockedUntil
-  );
-}
-
-function apiErrorMessage(payload: unknown, fallback: string) {
-  return isRecord(payload) && typeof payload.error === "string"
-    ? payload.error
-    : fallback;
-}
-
-async function readAdminResponse(
-  url: string,
-  init: RequestInit,
-  fallback: string,
-): Promise<unknown> {
-  const response = await fetch(url, init);
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new AdminRequestError(
-      apiErrorMessage(payload, fallback),
-      response.status,
-    );
-  }
-  return payload;
-}
-
-async function fetchAdministradores(): Promise<AdministradoresResponse> {
-  const payload = await readAdminResponse(
-    "/api/administradores",
-    { method: "GET", headers: { Accept: "application/json" } },
-    "No se pudo cargar el equipo de la empresa.",
-  );
-  if (
-    !isRecord(payload) ||
-    !Array.isArray(payload.administradores) ||
-    !payload.administradores.every(isPanelAdmin) ||
-    typeof payload.currentAdminId !== "string" ||
-    typeof payload.canManage !== "boolean"
-  ) {
-    throw new Error("La respuesta de administradores no tiene un formato válido.");
-  }
-  return {
-    administradores: payload.administradores,
-    currentAdminId: payload.currentAdminId,
-    canManage: payload.canManage,
-  };
-}
-
-async function readAdminMutation(
-  url: string,
-  init: RequestInit,
-  fallback: string,
-): Promise<PanelAdmin> {
-  const payload = await readAdminResponse(url, init, fallback);
-  if (!isRecord(payload) || !isPanelAdmin(payload.administrador)) {
-    throw new Error("La respuesta del servidor no contiene un administrador válido.");
-  }
-  return payload.administrador;
-}
 
 export function roleLabel(rol: PanelAdmin["rolAdmin"]) {
   if (rol === "SUPERADMIN") return "Superadministrador";
@@ -333,12 +215,6 @@ export function AdminCrudSection({
     () => rolesInferiores(currentRole),
     [currentRole],
   );
-  const queryClient = useQueryClient();
-  const adminListKey = queryKeys.administradores.list();
-  const adminMutationsKey = [
-    ...queryKeys.administradores.all,
-    "mutation",
-  ] as const;
   const optimisticIdSequence = useRef(0);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -368,9 +244,7 @@ export function AdminCrudSection({
   } = createAdminForm;
   const submitError = formState.errors.root?.server?.message;
   const [submitSuccess, setSubmitSuccess] = useState("");
-  const [operationError, setOperationError] = useState("");
   const [targetToDelete, setTargetToDelete] = useState<PanelAdmin | null>(null);
-  const [deleteError, setDeleteError] = useState("");
   const deleteModalRef = useRef<HTMLDivElement>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -394,306 +268,107 @@ export function AdminCrudSection({
     [roleFilter, searchQuery],
   );
 
-  const adminsQuery = useQuery({
-    queryKey: adminListKey,
-    queryFn: fetchAdministradores,
-    enabled: !preview && initialAdmins === undefined,
-    initialData:
-      preview || initialAdmins !== undefined
-        ? {
-            administradores: initialAdmins ?? demoAdmins,
-            currentAdminId: preview ? demoAdmins[0]?.idAdmin : undefined,
-            canManage: defaultCanManage,
-          }
-        : undefined,
+  const {
+    adminsQuery,
+    writesPending,
+    createAdminMutation,
+    updateAdminMutation,
+    deleteAdminMutation,
+    resendInvitationMutation,
+  } = useAdministradores({
+    preview,
+    initialAdmins,
+    defaultCanManage,
     select: selectAdministradores,
+    efectos: {
+      crear: {
+        alIniciar: () => {
+          clearErrors("root.server");
+          setSubmitSuccess("");
+        },
+        alFallar: (error) => {
+          setError("root.server", { type: "server", message: error.message });
+        },
+        alCompletar: (created) => {
+          reset({ nombreAdmin: "", correoAdmin: "", rolAdmin: "OPERADOR" });
+          setSubmitSuccess(`Invitación enviada a ${created.nombreAdmin}.`);
+          showToast({
+            title: "Invitación enviada",
+            description: `Invitación enviada a ${created.nombreAdmin}.`,
+          });
+        },
+      },
+      actualizar: {
+        alCompletar: (updated, variables) => {
+          showToast({
+            title:
+              variables.accion === "desbloquear"
+                ? "Cuenta desbloqueada"
+                : "Rol actualizado",
+            description:
+              variables.accion === "desbloquear"
+                ? `Se restableció el acceso para ${updated.nombreAdmin}.`
+                : `${updated.nombreAdmin} ahora es ${roleLabel(updated.rolAdmin)}.`,
+          });
+        },
+      },
+      eliminar: {
+        alCompletar: (_result, admin) => {
+          deleteTriggerRef.current = null;
+          setTargetToDelete(null);
+          listHeadingRef.current?.focus({ preventScroll: true });
+          showToast({
+            title: "Integrante eliminado",
+            description: `Se revocó el acceso de ${admin.nombreAdmin}.`,
+          });
+        },
+      },
+      reenviar: {
+        alFallar: (error) => {
+          showToast({
+            title:
+              error instanceof AdminRequestError && error.status === 429
+                ? "Espera antes de reenviar"
+                : "No se pudo reenviar la invitación",
+            description: error.message || "Inténtalo de nuevo más tarde.",
+          });
+        },
+        alCompletar: (_result, admin) => {
+          showToast({
+            title: preview
+              ? "Invitación de ejemplo reenviada"
+              : "Invitación reenviada",
+            description: preview
+              ? `Se reenviaría una invitación a ${admin.nombreAdmin}.`
+              : `Se envió una nueva invitación a ${admin.nombreAdmin}.`,
+          });
+        },
+      },
+    },
   });
   const admins = adminsQuery.data?.administradores ?? [];
   const filteredAdmins = adminsQuery.data?.filteredAdmins ?? [];
   const currentAdminId = adminsQuery.data?.currentAdminId;
   const canManage = adminsQuery.data?.canManage ?? defaultCanManage;
-  const writesPending = useIsMutating({ mutationKey: adminMutationsKey }) > 0;
   const loadError = adminsQuery.isError
     ? adminsQuery.error.message
     : "";
-
-  const createAdminMutation = useMutation<
-    PanelAdmin,
-    Error,
-    CrearAdministradorVariables,
-    AdminMutationContext
-  >({
-    mutationKey: [...adminMutationsKey, "create"],
-    mutationFn: async ({ datos, optimisticId }) => {
-      if (preview) {
-        return {
-          ...datos,
-          idAdmin: optimisticId,
-          esEncargado: false,
-          cuentaActivada: false,
-        };
-      }
-      return readAdminMutation(
-        "/api/administradores",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify(datos),
-        },
-        "No se pudo registrar la cuenta.",
-      );
-    },
-    onMutate: async ({ datos, optimisticId }) => {
-      await queryClient.cancelQueries({ queryKey: adminListKey });
-      const previous =
-        queryClient.getQueryData<AdministradoresResponse>(adminListKey);
-      if (previous) {
-        const optimisticAdmin: PanelAdmin = {
-          ...datos,
-          idAdmin: optimisticId,
-          esEncargado: false,
-          cuentaActivada: false,
-        };
-        queryClient.setQueryData<AdministradoresResponse>(adminListKey, {
-          ...previous,
-          administradores: [...previous.administradores, optimisticAdmin],
-        });
-      }
-      clearErrors("root.server");
-      setSubmitSuccess("");
-      return { previous, optimisticId };
-    },
-    onError: (error, _variables, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(adminListKey, context.previous);
-      }
-      setError("root.server", {
-        type: "server",
-        message: error.message,
-      });
-    },
-    onSuccess: (created, _variables, context) => {
-      queryClient.setQueryData<AdministradoresResponse>(
-        adminListKey,
-        (current) => {
-          if (!current) return current;
-          const withoutOptimistic = current.administradores.filter(
-            (admin) =>
-              admin.idAdmin !== context?.optimisticId &&
-              admin.idAdmin !== created.idAdmin,
-          );
-          return {
-            ...current,
-            administradores: [...withoutOptimistic, created],
-          };
-        },
-      );
-      reset({
-        nombreAdmin: "",
-        correoAdmin: "",
-        rolAdmin: "OPERADOR",
-      });
-      setSubmitSuccess(`Invitación enviada a ${created.nombreAdmin}.`);
-      showToast({
-        title: "Invitación enviada",
-        description: `Invitación enviada a ${created.nombreAdmin}.`,
-      });
-    },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: adminListKey });
-    },
-  });
-
-  const updateAdminMutation = useMutation<
-    PanelAdmin,
-    Error,
-    ActualizarAdministradorVariables,
-    AdminMutationContext
-  >({
-    mutationKey: [...adminMutationsKey, "update"],
-    mutationFn: async (variables) => {
-      if (preview) {
-        const optimisticAdmin = queryClient
-          .getQueryData<AdministradoresResponse>(adminListKey)
-          ?.administradores.find((admin) => admin.idAdmin === variables.idAdmin);
-        if (!optimisticAdmin) {
-          throw new Error("No se encontró el integrante de ejemplo.");
-        }
-        return optimisticAdmin;
-      }
-      const body =
-        variables.accion === "desbloquear"
-          ? { accion: variables.accion }
-          : { accion: variables.accion, rolAdmin: variables.rolAdmin };
-      return readAdminMutation(
-        `/api/administradores/${encodeURIComponent(variables.idAdmin)}`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify(body),
-        },
-        variables.accion === "desbloquear"
-          ? "No se pudo desbloquear la cuenta."
-          : "No se pudo actualizar el rol.",
-      );
-    },
-    onMutate: async (variables) => {
-      await queryClient.cancelQueries({ queryKey: adminListKey });
-      const previous =
-        queryClient.getQueryData<AdministradoresResponse>(adminListKey);
-      if (previous) {
-        queryClient.setQueryData<AdministradoresResponse>(adminListKey, {
-          ...previous,
-          administradores: previous.administradores.map((admin) => {
-            if (admin.idAdmin !== variables.idAdmin) return admin;
-            return variables.accion === "desbloquear"
-              ? { ...admin, intentosFallidos: 0, bloqueadoHasta: null }
-              : { ...admin, rolAdmin: variables.rolAdmin };
-          }),
-        });
-      }
-      setOperationError("");
-      return { previous };
-    },
-    onError: (error, _variables, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(adminListKey, context.previous);
-      }
-      setOperationError(error.message);
-    },
-    onSuccess: (updated, variables) => {
-      queryClient.setQueryData<AdministradoresResponse>(
-        adminListKey,
-        (current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            administradores: current.administradores.map((admin) =>
-              admin.idAdmin === updated.idAdmin
-                ? { ...admin, ...updated }
-                : admin,
-            ),
-          };
-        },
-      );
-      showToast({
-        title:
-          variables.accion === "desbloquear"
-            ? "Cuenta desbloqueada"
-            : "Rol actualizado",
-        description:
-          variables.accion === "desbloquear"
-            ? `Se restableció el acceso para ${updated.nombreAdmin}.`
-            : `${updated.nombreAdmin} ahora es ${roleLabel(updated.rolAdmin)}.`,
-      });
-    },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: adminListKey });
-    },
-  });
-
-  const deleteAdminMutation = useMutation<
-    void,
-    Error,
-    PanelAdmin,
-    AdminMutationContext
-  >({
-    mutationKey: [...adminMutationsKey, "delete"],
-    mutationFn: async (admin) => {
-      if (preview) return;
-      const payload = await readAdminResponse(
-        `/api/administradores/${encodeURIComponent(admin.idAdmin)}`,
-        { method: "DELETE", headers: { Accept: "application/json" } },
-        "No se pudo eliminar la cuenta.",
-      );
-      if (
-        !isRecord(payload) ||
-        payload.ok !== true ||
-        payload.idAdmin !== admin.idAdmin
-      ) {
-        throw new Error("La respuesta del servidor no confirmó la eliminación.");
-      }
-    },
-    onMutate: async (admin) => {
-      await queryClient.cancelQueries({ queryKey: adminListKey });
-      const previous =
-        queryClient.getQueryData<AdministradoresResponse>(adminListKey);
-      if (previous) {
-        queryClient.setQueryData<AdministradoresResponse>(adminListKey, {
-          ...previous,
-          administradores: previous.administradores.filter(
-            (item) => item.idAdmin !== admin.idAdmin,
-          ),
-        });
-      }
-      setDeleteError("");
-      return { previous };
-    },
-    onError: (error, _admin, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(adminListKey, context.previous);
-      }
-      setDeleteError(error.message);
-    },
-    onSuccess: (_result, admin) => {
-      deleteTriggerRef.current = null;
-      setTargetToDelete(null);
-      listHeadingRef.current?.focus({ preventScroll: true });
-      showToast({
-        title: "Integrante eliminado",
-        description: `Se revocó el acceso de ${admin.nombreAdmin}.`,
-      });
-    },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: adminListKey });
-    },
-  });
-
-  const resendInvitationMutation = useMutation<
-    void,
-    Error,
-    PanelAdmin
-  >({
-    mutationKey: [...adminMutationsKey, "resend-invitation"],
-    mutationFn: async (admin) => {
-      if (preview) return;
-      await readAdminResponse(
-        `/api/administradores/${encodeURIComponent(admin.idAdmin)}/reenviar-invitacion`,
-        { method: "POST", headers: { Accept: "application/json" } },
-        "No se pudo reenviar la invitación.",
-      );
-    },
-    onError: (error) => {
-      setOperationError(error.message);
-      showToast({
-        title:
-          error instanceof AdminRequestError && error.status === 429
-            ? "Espera antes de reenviar"
-            : "No se pudo reenviar la invitación",
-        description:
-          error.message || "Inténtalo de nuevo más tarde.",
-      });
-    },
-    onSuccess: (_result, admin) => {
-      showToast({
-        title: preview
-          ? "Invitación de ejemplo reenviada"
-          : "Invitación reenviada",
-        description: preview
-          ? `Se reenviaría una invitación a ${admin.nombreAdmin}.`
-          : `Se envió una nueva invitación a ${admin.nombreAdmin}.`,
-      });
-    },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: adminListKey });
-    },
-  });
+  // los avisos de error salen del estado de las mutaciones, no de banderas aparte:
+  // se muestra el de la operación más reciente y desaparece al reintentar o cerrar (reset)
+  const latestOperation =
+    resendInvitationMutation.submittedAt > updateAdminMutation.submittedAt
+      ? resendInvitationMutation
+      : updateAdminMutation;
+  const operationError = latestOperation.isError ? latestOperation.error.message : "";
+  const deleteError = deleteAdminMutation.isError ? deleteAdminMutation.error.message : "";
+  const { reset: resetDelete } = deleteAdminMutation;
+  function retryOperation() {
+    if (latestOperation === updateAdminMutation) {
+      if (updateAdminMutation.variables) updateAdminMutation.mutate(updateAdminMutation.variables);
+    } else if (resendInvitationMutation.variables) {
+      resendInvitationMutation.mutate(resendInvitationMutation.variables);
+    }
+  }
   const resendInvitation = resendInvitationMutation.mutate;
   const updateAdmin = updateAdminMutation.mutate;
 
@@ -708,15 +383,15 @@ export function AdminCrudSection({
     (admin: PanelAdmin, trigger: HTMLButtonElement) => {
       deleteTriggerRef.current = trigger;
       setTargetToDelete(admin);
-      setDeleteError("");
+      resetDelete();
     },
-    [],
+    [resetDelete],
   );
 
   function closeDeleteModal() {
     if (deleteAdminMutation.isPending) return;
     setTargetToDelete(null);
-    setDeleteError("");
+    resetDelete();
     const trigger = deleteTriggerRef.current;
     deleteTriggerRef.current = null;
     if (trigger && trigger.isConnected) {
@@ -879,7 +554,26 @@ export function AdminCrudSection({
           )}
           {operationError && (
             <Alert className="mt-4" variant="error">
-              {operationError}
+              {operationError}{" "}
+              <span className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={writesPending}
+                  onClick={retryOperation}
+                  className="motion-reduce:transition-none"
+                >
+                  Reintentar
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => latestOperation.reset()}
+                  className="motion-reduce:transition-none"
+                >
+                  Cerrar aviso
+                </Button>
+              </span>
             </Alert>
           )}
 

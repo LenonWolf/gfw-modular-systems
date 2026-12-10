@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { adminSchema, companySchema, emailSchema, isRfc, loginSchema, passwordSchema, revalidarSesionSchema, states } from "../../src/lib/validation/onboarding";
 import { checkLogoDimensions, checkLogoHeader } from "../../src/lib/validation/logo";
 import { activarCuentaSchema, VIGENCIA_INVITACION_HORAS } from "../../src/lib/contracts/invitacion";
+import { BITACORA_LIMITE_DEFECTO, codificarCursor, leerBitacoraQuery } from "../../src/lib/validation/panel";
 
 const company = { razonSocial: "Empresa de prueba", correoEmp: "demo@example.com", rfc: "ABC200101AB1", giro: "Consultoría", estadoEmp: "16", municipioEmp: "16053" };
 const admin = { nombreAdmin: "María O'Connor", correoAdmin: "demo@example.com", contraseniaAdmin: "Una frase de prueba 2026!", confirmarContrasenia: "Una frase de prueba 2026!" };
@@ -143,5 +144,33 @@ describe("Logo checks", () => {
   it("enforces dimension and total pixel limits", () => {
     expect(() => checkLogoDimensions(4000,4000)).not.toThrow();
     for (const [w,h] of [[0,10],[4097,10],[4096,4096]]) expect(() => checkLogoDimensions(w,h)).toThrow();
+  });
+});
+
+describe("Consulta paginada de la bitácora", () => {
+  const id = "0b6f2f0e-7a3c-4c1d-9b8e-2f6a1d3c4e5f";
+  const leer = (query: string) => leerBitacoraQuery(new URLSearchParams(query));
+
+  it("usa valores por defecto y acepta un cursor emitido por el servidor", () => {
+    expect(leer("")).toMatchObject({ success: true, data: { accion: "Todas", limite: BITACORA_LIMITE_DEFECTO, cursor: undefined } });
+    const fecha = new Date("2026-12-01T10:00:00.000Z");
+    const resultado = leer(`accion=Eliminación&limite=5&cursor=${codificarCursor({ fecha, id })}`);
+    expect(resultado.success).toBe(true);
+    expect(resultado.data?.cursor).toEqual({ fecha, id });
+    expect(resultado.data?.accion).toBe("Eliminación");
+  });
+
+  it.each(["no-es-base64!", btoa("2026-12-01|no-uuid"), btoa(`ayer|${id}`), btoa(`2026-12-01T10:00:00.000Z|${id}|extra`)])("rechaza el cursor mal formado %s", (cursor) => {
+    const resultado = leer(`cursor=${encodeURIComponent(cursor)}`);
+    expect(resultado.success).toBe(false);
+    expect(resultado.error?.issues[0].message).toBe("La página solicitada no es válida.");
+  });
+
+  it.each(["0", "51", "2.5", "veinte"])("rechaza el límite fuera de rango %s", (limite) => {
+    expect(leer(`limite=${limite}`).success).toBe(false);
+  });
+
+  it("rechaza acciones que no existen", () => {
+    expect(leer("accion=Borrado").success).toBe(false);
   });
 });
