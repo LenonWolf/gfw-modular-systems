@@ -6,10 +6,17 @@ import { states } from "@/lib/contracts/onboarding";
 import { CompanyPanel } from "@/components/panel/company-panel";
 import { mapasDelPanel } from "@/lib/server/panel-mapas";
 import { CompanyLogo, LogoutButton } from "@/components/onboarding/session-actions";
-import { eventosDelPanel } from "@/lib/server/panel-bitacora";
+import { paginaBitacora } from "@/lib/server/panel-bitacora";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Panel de empresa" };
+
+// lee los datos iniciales del panel y anota cuándo, para que el cliente sepa cuándo pasan a estar viejos
+async function cargarPanel(idEmp: string) {
+  const [{ maps, areas }, bitacora] = await Promise.all([mapasDelPanel(idEmp), paginaBitacora(idEmp)]);
+  return { maps, areas, bitacora, loadedAt: Date.now() };
+}
+
 export default async function PanelPage({ searchParams }: { searchParams?: Promise<{ mapa?: string | string[]; area?: string | string[] }> } = {}) {
   let account;
   try { account = await authorizedAccount(); }
@@ -22,9 +29,8 @@ export default async function PanelPage({ searchParams }: { searchParams?: Promi
   const state = states.find((s) => s.id === empresa.estadoEmp);
   const municipality = state?.municipalities.find((m) => m.id === empresa.municipioEmp);
   
-  const [{ maps, areas }, events, query] = await Promise.all([
-    mapasDelPanel(empresa.idEmp),
-    eventosDelPanel(empresa.idEmp, 50),
+  const [{ maps, areas, bitacora, loadedAt }, query] = await Promise.all([
+    cargarPanel(empresa.idEmp),
     searchParams ?? Promise.resolve(undefined),
   ]);
 
@@ -35,6 +41,6 @@ export default async function PanelPage({ searchParams }: { searchParams?: Promi
     email: account.correoAdmin,
     role: account.rolAdmin === "ADMIN_EMPRESA" ? "Administrador de empresa" : account.rolAdmin === "SUPERADMIN" ? "Superadministrador" : "Operador",
     roleCode: account.rolAdmin,
-  }} canManageAdmins={account.rolAdmin === "ADMIN_EMPRESA" || account.rolAdmin === "SUPERADMIN"} resources={{ maps, areas, modules: null, events }} initialMapId={typeof query?.mapa === "string" ? query.mapa : undefined} initialAreaId={typeof query?.area === "string" ? query.area : undefined} sessionAction={<LogoutButton inverse />}
+  }} canManageAdmins={account.rolAdmin === "ADMIN_EMPRESA" || account.rolAdmin === "SUPERADMIN"} resources={{ maps, areas, modules: null, events: bitacora.items }} eventsCursor={bitacora.nextCursor} loadedAt={loadedAt} initialMapId={typeof query?.mapa === "string" ? query.mapa : undefined} initialAreaId={typeof query?.area === "string" ? query.area : undefined} sessionAction={<LogoutButton inverse />}
     companyLogo={<CompanyLogo name={empresa.razonSocial} available={Boolean(empresa.logo)} />} />;
 }

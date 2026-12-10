@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { memo, type KeyboardEvent } from "react";
 import { CompassRoseGlyph } from "@/components/map/compass-rose";
 import { doorArcPath, getDoorVisual } from "@/lib/mapas/doors";
 import { getLabelLayout } from "@/lib/mapas/labels";
@@ -410,7 +410,8 @@ function demoMap(
   );
 }
 
-export function MapPreview({
+// memo: la tarjeta del mapa (SVG con todas las figuras) solo se vuelve a dibujar si cambian sus datos o la selección
+export const MapPreview = memo(function MapPreview({
   map,
   areas,
   selected,
@@ -435,4 +436,4 @@ export function MapPreview({
         : demoMap(map, areas, selected, onSelect)}
     </figure>
   );
-}
+});
