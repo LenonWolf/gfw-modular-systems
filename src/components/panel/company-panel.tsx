@@ -30,13 +30,13 @@ const sections = [
   { id: "account", label: "Empresa y cuenta", description: "El contexto de tu organización y tu cuenta." },
 ] as const;
 type Section = typeof sections[number]["id"];
-// Transición vertical entre secciones: bajar en el menú sube el contenido actual y el nuevo entra
-// desde abajo; subir hace lo contrario. La salida es corta para que el cambio se sienta inmediato.
+// Transición vertical completa entre secciones: bajar en el menú sube el contenido actual y el nuevo
+// entra desde abajo; subir hace lo contrario, a velocidad y opacidad constantes.
 const sectionOrder = (id: Section) => sections.findIndex((item) => item.id === id);
 const sectionVariants: Variants = {
-  enter: (direction: number) => ({ opacity: 0, y: direction * 56 }),
-  center: { opacity: 1, y: 0, transition: { duration: 0.36, ease: [0.22, 1, 0.36, 1] } },
-  exit: (direction: number) => ({ opacity: 0, y: direction * -40, transition: { duration: 0.22, ease: [0.4, 0, 1, 1] } }),
+  enter: (direction: number) => ({ y: `${direction * 100}vh`, opacity: 1 }),
+  center: { y: 0, opacity: 1, transition: { duration: 0.38, ease: [0.22, 1, 0.36, 1] } },
+  exit: (direction: number) => ({ y: `${direction * -100}vh`, opacity: 1, transition: { duration: 0.38, ease: [0.22, 1, 0.36, 1] } }),
 };
 const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
 const field = "mt-2 min-h-11 w-full min-w-0 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep";
@@ -66,7 +66,7 @@ function SectionPresence({ reduced, direction, children }: { reduced: boolean; d
 
 function SectionTransition({ ref, direction, animateEntry, busy, children }: { ref?: Ref<HTMLDivElement>; direction: number; animateEntry: boolean; busy?: boolean; children: ReactNode }) {
   const isPresent = useIsPresent();
-  return <motion.div ref={ref} data-testid={isPresent ? "panel-section" : undefined} aria-hidden={isPresent ? undefined : true} inert={!isPresent} aria-busy={busy} custom={direction} variants={sectionVariants} initial={animateEntry ? "enter" : false} animate="center" exit="exit" className={`w-full ${isPresent ? "" : "pointer-events-none"}`}>{children}</motion.div>;
+  return <motion.div ref={ref} data-testid={isPresent ? "panel-section" : undefined} aria-hidden={isPresent ? undefined : true} inert={!isPresent} aria-busy={busy} custom={direction} variants={sectionVariants} initial={animateEntry ? "enter" : false} animate="center" exit="exit" className={`w-full bg-sage ${isPresent ? "" : "pointer-events-none"}`}>{children}</motion.div>;
 }
 
 function Navigation({ mobile = false, section, navigate }: { mobile?: boolean; section: Section; navigate: (section: Section) => void }) {
