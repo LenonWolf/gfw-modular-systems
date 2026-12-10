@@ -59,6 +59,7 @@ export default function AreaPanel({
             Descripción e imágenes
           </h2>
         </div>
+        {/* Excepción nativa: cerrar con solo icono */}
         <button
           type="button"
           onClick={onClose}

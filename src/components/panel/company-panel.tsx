@@ -1,8 +1,8 @@
 "use client";
 
-import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import Link from "next/link";
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion, useIsPresent, useReducedMotion, type Variants } from "motion/react";
 import {
   Alert,
   Button,
@@ -30,6 +30,14 @@ const sections = [
   { id: "account", label: "Empresa y cuenta", description: "El contexto de tu organización y tu cuenta." },
 ] as const;
 type Section = typeof sections[number]["id"];
+// Transición vertical entre secciones: bajar en el menú sube el contenido actual y el nuevo entra
+// desde abajo; subir hace lo contrario. La salida es corta para que el cambio se sienta inmediato.
+const sectionOrder = (id: Section) => sections.findIndex((item) => item.id === id);
+const sectionVariants: Variants = {
+  enter: (direction: number) => ({ opacity: 0, y: direction * 24 }),
+  center: { opacity: 1, y: 0, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } },
+  exit: (direction: number) => ({ opacity: 0, y: direction * -16, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] } }),
+};
 const control = "min-h-11 rounded-lg border border-forest bg-transparent px-4 py-2 text-sm text-deep transition-colors hover:bg-mint motion-reduce:transition-none";
 const field = "mt-2 min-h-11 w-full min-w-0 rounded-lg border border-forest bg-sage px-3 py-2 text-sm text-deep";
 const card = "min-w-0 rounded-2xl border border-forest/35 bg-mint/30 p-5 sm:p-6";
@@ -46,6 +54,19 @@ function Empty({ children }: { children: ReactNode }) {
 
 function Unavailable({ title, children }: { title: string; children: ReactNode }) {
   return <section className="rounded-2xl border border-dashed border-forest p-6 sm:p-8"><Icon name="layers" /><h2 className="mt-4 text-lg font-medium">{title}</h2><p className="mt-3 max-w-prose text-sm leading-7">{children}</p></section>;
+}
+
+// Excepción nativa: navegación entre vistas con aria-current dentro de <nav> (Tabs de la biblioteca usa role="tablist")
+// Contenedor animado de una sección. Mientras sale queda fuera del flujo (popLayout), oculto para
+// lectores de pantalla e inerte, así el teclado y las pruebas solo ven la sección activa.
+// Con movimiento reducido se monta sin AnimatePresence: el cambio es inmediato y sin animación.
+function SectionPresence({ reduced, direction, children }: { reduced: boolean; direction: number; children: ReactNode }) {
+  return reduced ? children : <AnimatePresence mode="popLayout" initial={false} custom={direction}>{children}</AnimatePresence>;
+}
+
+function SectionTransition({ ref, direction, animateEntry, busy, children }: { ref?: Ref<HTMLDivElement>; direction: number; animateEntry: boolean; busy?: boolean; children: ReactNode }) {
+  const isPresent = useIsPresent();
+  return <motion.div ref={ref} data-testid={isPresent ? "panel-section" : undefined} aria-hidden={isPresent ? undefined : true} inert={!isPresent} aria-busy={busy} custom={direction} variants={sectionVariants} initial={animateEntry ? "enter" : false} animate="center" exit="exit" className={isPresent ? undefined : "pointer-events-none"}>{children}</motion.div>;
 }
 
 function Navigation({ mobile = false, section, navigate }: { mobile?: boolean; section: Section; navigate: (section: Section) => void }) {
@@ -132,6 +153,13 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
   );
   const validInitialMap = resources.maps.some((item) => item.id === initialMapId) ? initialMapId : undefined;
   const [section, setSection] = useState<Section>(validInitialMap ? "maps" : "overview");
+  // dirección de la transición según la posición de la sección en el menú (1 baja, -1 sube)
+  const [previousSection, setPreviousSection] = useState(section);
+  const [direction, setDirection] = useState(1);
+  if (previousSection !== section) {
+    setPreviousSection(section);
+    setDirection(sectionOrder(section) >= sectionOrder(previousSection) ? 1 : -1);
+  }
   const [mapId, setMapId] = useState(validInitialMap ?? resources.maps[0]?.id ?? "");
   const [areaId, setAreaId] = useState<string | undefined>(initialAreaId);
   const [moduleId, setModuleId] = useState<string>();
@@ -211,21 +239,24 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
     </aside>
     <div className="min-w-0 flex min-h-screen flex-col">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-forest/30 px-5 py-4 sm:px-8 xl:px-12">
-        <div className="flex min-w-0 items-center gap-3"><button ref={menuButton} type="button" className={`${control} lg:hidden`} aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>Menú</button><p className="text-xs leading-6"><span className="font-medium">Panel de empresa</span><br /><span>{preview ? "Vista de demostración" : "Sesión autenticada"}</span></p></div>
+        <div className="flex min-w-0 items-center gap-3"><Button ref={menuButton} type="button" variant="secondary" className={`lg:hidden! ${dsFocus}`} aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>Menú</Button><p className="text-xs leading-6"><span className="font-medium">Panel de empresa</span><br /><span>{preview ? "Vista de demostración" : "Sesión autenticada"}</span></p></div>
       </header>
+      {/* Excepción nativa: drawer lateral; el Modal de la biblioteca es un cuadro centrado de 480 px */}
       <dialog ref={menu} aria-labelledby="panel-menu-title" onClose={() => menuButton.current?.focus()} className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-[min(88vw,320px)] max-w-none border-0 bg-deep p-6 text-mint backdrop:bg-deep/70">
         <div className="flex min-h-full flex-col">
-          <div className="mb-8 flex items-center justify-between gap-3"><h2 id="panel-menu-title" className="font-medium">Navegación</h2><button type="button" onClick={() => menu.current?.close()} className="min-h-11 min-w-11 rounded-lg border border-mint px-3 text-sm focus-visible:outline-mint!">Cerrar</button></div><Navigation mobile section={section} navigate={navigate} />
+          <div className="mb-8 flex items-center justify-between gap-3"><h2 id="panel-menu-title" className="font-medium">Navegación</h2><Button type="button" variant="primary" onClick={() => menu.current?.close()} className="focus-visible:outline-mint!" style={{ border: `1px solid ${colors.primaryText}` }}>Cerrar</Button></div><Navigation mobile section={section} navigate={navigate} />
           <div className="mt-8 flex flex-1 flex-col"><SidebarFooter company={identity.company} sessionAction={sessionAction} /></div>
         </div>
       </dialog>
-      <main id="main-content" className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col px-5 pt-7 pb-8 sm:px-8 sm:pt-9 xl:px-12">
+      <main id="main-content" className="relative mx-auto flex w-full max-w-[1480px] flex-1 flex-col px-5 pt-7 pb-8 sm:px-8 sm:pt-9 xl:px-12">
         {preview && <Alert className="mb-7" variant="info" title="Demostración del panel">Mapas, módulos y actividad de ejemplo. Los cambios no se guardan.</Alert>}
         <div className="mb-7"><p className={small}>{preview ? "Organización de ejemplo" : "Tu espacio en SCRE"}</p><h1 ref={heading} tabIndex={-1} className="mt-3 w-fit text-3xl font-medium tracking-tight sm:text-4xl">{active.label}</h1><p className="mt-3 text-sm leading-7">{active.description}</p></div>
         {recursosQuery.isError && (section === "overview" || section === "maps") && <QueryErrorAlert error={recursosQuery.error} title="No se pudieron actualizar los mapas y áreas" hasData retrying={recursosQuery.isFetching} onRetry={() => void recursosQuery.refetch()} />}
-        <motion.div key={section} data-testid="panel-section" aria-busy={(section === "overview" || section === "maps") && recursosQuery.isFetching ? true : undefined} initial={!hydrated || reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
+        <SectionPresence reduced={Boolean(reducedMotion)} direction={direction}>
+        <SectionTransition key={section} direction={direction} animateEntry={hydrated && !reducedMotion} busy={(section === "overview" || section === "maps") && recursosQuery.isFetching ? true : undefined}>
           {section === "overview" && <div className="grid gap-6">
             <Card role="region" aria-label="Resumen de organización" className="min-w-0" style={{ padding: spacing.lg, borderColor: colors.borderSubtle }}><div className="flex flex-wrap items-start justify-between gap-4"><div className="min-w-0"><h2 className="break-words text-xl font-medium">Bienvenido, {identity.name}.</h2><p className="mt-2 break-words text-sm leading-6">{identity.company} · {identity.location}</p></div><span className="rounded-full border border-forest px-3 py-2 text-xs">{preview ? "Recursos de ejemplo" : "Mapas en solo lectura"}</span></div></Card>
+            {/* Excepción nativa: tarjetas de resumen que navegan a una sección (etiqueta, número e icono) */}
             <div className="grid gap-3 sm:grid-cols-3">{(preview ? ["Mapas de ejemplo", "Áreas de ejemplo", "Módulos de ejemplo"] : ["Mapas guardados", "Áreas guardadas", "Módulos"]).map((label, index) => { const count = counts[index]; return <button key={label} type="button" onClick={() => navigate(index === 2 ? "modules" : "maps")} className={`${card} group flex min-h-28 items-end justify-between gap-3 text-left transition-colors hover:bg-mint motion-reduce:transition-none`} aria-label={count === null ? `Explorar ${label.toLowerCase()}: aún no disponible` : `Explorar ${label.toLowerCase()}: ${count}`}><span><span className={small}>{label}</span>{count === null ? <strong className="mt-3 block text-lg font-medium">No disponible</strong> : <strong className="mt-3 block font-mono text-4xl font-normal">{String(count).padStart(2, "0")}</strong>}</span>{count !== null && <Icon name="arrow" />}</button>; })}</div>
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
               <Card role="region" aria-label="Una vista de tus espacios" className="min-w-0" style={{ padding: spacing.lg, borderColor: colors.borderSubtle }}><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-medium">Una vista de tus espacios</h2><Button type="button" variant="secondary" onClick={() => navigate("maps")}>Ver mapas <span aria-hidden="true">↗</span></Button></div>{firstMap ? <MapPreview map={firstMap} areas={firstMapAreas} /> : <Empty>{preview ? "No hay mapas de ejemplo disponibles." : <>Todavía no hay mapas guardados. <Link href="/mapa" className="font-semibold underline underline-offset-4">Crear tu primer mapa</Link></>}</Empty>}</Card>
@@ -248,7 +279,7 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
           {section === "modules" && resources.modules && <div className="grid gap-6">
             <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,220px)_auto]"><Input label="Buscar módulos" type="search" value={moduleQuery} onChange={(event) => { setModuleQuery(event.target.value); setModuleId(undefined); }} placeholder="Título del módulo" className="w-full min-w-0" /><label className="text-sm font-medium">Estado del módulo<select value={moduleStatus} onChange={(event) => { setModuleStatus(event.target.value); setModuleId(undefined); }} className={field}>{["Todos", "Publicado", "Borrador"].map((status) => <option key={status}>{status}</option>)}</select></label><Button type="button" variant="secondary" onClick={() => { setModuleQuery(""); setModuleStatus("Todos"); }}>Limpiar filtros</Button></div>
             <p role="status" className="text-xs">{modules.length} {preview ? "módulos de ejemplo encontrados" : "módulos encontrados"}</p>
-            <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"><div className="grid gap-3">{modules.map((item) => <button type="button" key={item.id} aria-pressed={moduleId === item.id} onClick={() => setModuleId(item.id)} className={`${card} text-left transition-colors hover:bg-mint motion-reduce:transition-none ${moduleId === item.id ? "border-forest bg-mint" : ""}`}><span className="mb-3 inline-flex items-center gap-2 rounded-full border border-forest px-3 py-1 text-xs"><Icon name={item.status === "Publicado" ? "check" : "layers"} />{item.status}{preview ? " · Ejemplo" : ""}</span><h2 className="break-words text-lg font-medium">{item.title}</h2>{moduleId === item.id && <span className="mt-2 block text-xs font-semibold">Seleccionado</span>}<p className="mt-2 text-xs leading-6">{resources.areas.find((area) => area.id === item.areaId)?.name ?? "Área no disponible"}</p></button>)}{!modules.length && <Empty>No encontramos módulos con esos filtros. Usa Limpiar filtros para volver a verlos.</Empty>}</div><section className={card} aria-label="Detalle del módulo" aria-live="polite">{selectedModule ? <><p className={small}>{preview ? "Contenido de ejemplo" : "Contenido"}</p><h2 className="mt-3 break-words text-xl font-medium">{selectedModule.title}</h2><p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7">{selectedModule.content}</p></> : <><Icon name="layers" /><h2 className="mt-4 text-lg font-medium">Información con propósito</h2><p className="mt-3 text-sm leading-7">Abre un módulo para consultar su contenido. Esta vista es de solo lectura.</p></>}</section></div>
+            <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">{/* Excepción nativa: tarjetas seleccionables con aria-pressed */}<div className="grid gap-3">{modules.map((item) => <button type="button" key={item.id} aria-pressed={moduleId === item.id} onClick={() => setModuleId(item.id)} className={`${card} text-left transition-colors hover:bg-mint motion-reduce:transition-none ${moduleId === item.id ? "border-forest bg-mint" : ""}`}><span className="mb-3 inline-flex items-center gap-2 rounded-full border border-forest px-3 py-1 text-xs"><Icon name={item.status === "Publicado" ? "check" : "layers"} />{item.status}{preview ? " · Ejemplo" : ""}</span><h2 className="break-words text-lg font-medium">{item.title}</h2>{moduleId === item.id && <span className="mt-2 block text-xs font-semibold">Seleccionado</span>}<p className="mt-2 text-xs leading-6">{resources.areas.find((area) => area.id === item.areaId)?.name ?? "Área no disponible"}</p></button>)}{!modules.length && <Empty>No encontramos módulos con esos filtros. Usa Limpiar filtros para volver a verlos.</Empty>}</div><section className={card} aria-label="Detalle del módulo" aria-live="polite">{selectedModule ? <><p className={small}>{preview ? "Contenido de ejemplo" : "Contenido"}</p><h2 className="mt-3 break-words text-xl font-medium">{selectedModule.title}</h2><p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7">{selectedModule.content}</p></> : <><Icon name="layers" /><h2 className="mt-4 text-lg font-medium">Información con propósito</h2><p className="mt-3 text-sm leading-7">Abre un módulo para consultar su contenido. Esta vista es de solo lectura.</p></>}</section></div>
           </div>}
           {section === "activity" && !bitacoraDisponible && <Unavailable title="Bitácora aún no disponible">Aquí podrás consultar quién creó, actualizó o consultó tus mapas y módulos, con fecha y hora. Esta sección se habilitará en una próxima versión.</Unavailable>}
           {section === "activity" && bitacoraDisponible && <div className="grid gap-6">
@@ -266,7 +297,8 @@ function PanelContent({ identity, resources: initialResources, eventsCursor = nu
             </Card>
           </div>}
           {section === "account" && <div className="grid gap-6"><div className="grid items-start gap-6 xl:grid-cols-2"><section className={card}><p className={small}>{preview ? "Empresa ficticia" : "Empresa de tu sesión"}</p><div className="mt-6 flex flex-wrap items-center gap-4">{companyLogo}<h2 className="min-w-0 flex-1 basis-44 break-words text-2xl font-medium">{identity.company}</h2></div><p className="mt-6 flex items-start gap-2 break-words text-sm leading-7"><Icon name="pin" />{identity.location}</p></section><section className={card}><p className={small}>{preview ? "Cuenta ficticia" : "Cuenta de tu sesión"}</p><h2 className="mt-3 text-xl font-medium">Datos del administrador</h2><dl className="mt-6 grid gap-5">{[["Nombre", identity.name], ["Correo", identity.email], ["Rol", identity.role]].map(([label, value]) => <div key={label}><dt className="text-xs">{label}</dt><dd className="mt-2 break-all text-sm font-medium leading-6">{value}</dd></div>)}</dl><p className="mt-6 border-t border-forest/30 pt-4 text-xs leading-6">Vista de consulta. La edición de los datos de la empresa y la cuenta aún no está disponible.</p></section></div><AdminCrudSection preview={preview} currentEmail={identity.email} currentRole={identity.roleCode} canManageInitial={canManageAdmins} /></div>}
-        </motion.div>
+        </SectionTransition>
+        </SectionPresence>
         <footer className="mt-auto flex flex-wrap justify-between gap-3 border-t border-forest/30 pt-5 text-xs leading-6"><span>SCRE · Sistema modular</span><span>{preview ? "Consulta de recursos de ejemplo" : "Seguridad por diseño."}</span></footer>
       </main>
     </div>

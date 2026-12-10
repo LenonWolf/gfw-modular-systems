@@ -165,7 +165,7 @@ it("la demostración muestra todas las áreas pero no ofrece edición de datos d
   expect(screen.getByText("Área de coordinación y gestión interna del recinto.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Editar información/ })).toBeNull();
   expect(
-    screen.getByRole("img", { name: /Plano esquemático/ }).querySelector('[data-compass="rose"]')
+    screen.getByRole("group", { name: /Plano esquemático/ }).querySelector('[data-compass="rose"]')
   ).toBeTruthy();
 });
 

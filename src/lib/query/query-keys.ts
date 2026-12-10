@@ -3,6 +3,7 @@ const mapas = ["mapas"] as const;
 const areas = ["areas"] as const;
 const panel = ["panel"] as const;
 const preview = ["preview"] as const;
+const invitaciones = ["invitaciones"] as const;
 
 // el modo demostración usa su propia rama de claves: nunca comparte caché
 // ni se invalida junto con los datos reales de la empresa
@@ -11,6 +12,10 @@ const basePanel = ({ preview: esPreview = false }: ModoPanel = {}) =>
   esPreview ? ([...preview, ...panel] as const) : panel;
 
 export const queryKeys = {
+  invitaciones: {
+    all: invitaciones,
+    verificacion: (token: string) => [...invitaciones, "verificacion", token] as const,
+  },
   administradores: {
     all: administradores,
     list: () => [...administradores, "list"] as const,

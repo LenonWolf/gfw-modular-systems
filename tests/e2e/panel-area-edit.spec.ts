@@ -1,7 +1,14 @@
 import { test, expect } from "@playwright/test";
+import { iniciarSesion, requiereSesion } from "./session";
 
 const mapId = "baee1f04-46db-4b96-8709-7140acd98a24";
 const areaId = "aaee1f04-46db-4b96-8709-7140acd98a24";
+
+// /mapa es una ruta privada: se entra con la cuenta de pruebas.
+test.beforeEach(async ({ page }) => {
+  requiereSesion();
+  await iniciarSesion(page);
+});
 
 test("abre un área guardada sin borrador local, guarda solo sus detalles y permite volver al panel", async ({ page }) => {
   const errors: string[] = [];

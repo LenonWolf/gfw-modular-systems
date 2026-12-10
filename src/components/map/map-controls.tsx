@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm } from "react-hook-form";
+import type { z } from "zod";
 import { Alert, Button, Input } from "@lenonwolf/scre-design-system";
+import { conservarFocoAlPulsar } from "@/components/ui/submit-button";
 import {
   DEFAULT_MAP_SIZE,
   MAP_SIZE_MAX,
@@ -19,6 +23,13 @@ import { pointsWithinRect } from "@/lib/mapas/geometry";
 import { failure, messageFor, progress, success, type MessageContext, type UserMessage } from "@/lib/client/user-messages";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { Shape } from "@/lib/mapas/types";
+import { mapCustomSizeSchema, mapNameFormSchema } from "@/lib/validation/mapas";
+
+type NameFormInput = z.input<typeof mapNameFormSchema>;
+type NameFormOutput = z.output<typeof mapNameFormSchema>;
+type SizeFormInput = z.input<typeof mapCustomSizeSchema>;
+type SizeFormOutput = z.output<typeof mapCustomSizeSchema>;
+const sizeValues = (value: MapSize): SizeFormInput => ({ width: String(value.width), height: String(value.height) });
 
 const OPERACIONES: Record<OperacionMapa, { context: MessageContext; pending: string }> = {
   save: { context: "map-save", pending: "Guardando el mapa…" },
@@ -45,14 +56,24 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
   const [confirming, setConfirming] = useState<"new" | "load" | "delete" | null>(null);
   const [lastOperation, setLastOperation] = useState<OperacionMapa | null>(null);
   const [customMode, setCustomMode] = useState(!findMapSizePreset(size.width, size.height));
-  const [customDraft, setCustomDraft] = useState<{ width: string; height: string } | null>(null);
   const dirty = useRef(false);
   const lastShapes = useRef(shapes);
   const mounted = useRef(false);
   const initRun = useRef(0);
   const presetId = findMapSizePreset(size.width, size.height)?.id;
-  const customWidth = customDraft?.width ?? String(size.width);
-  const customHeight = customDraft?.height ?? String(size.height);
+  // nombre y tamaño personalizado: React Hook Form + Zod (esquemas compartidos con la API)
+  const nameForm = useForm<NameFormInput, unknown, NameFormOutput>({
+    resolver: zodResolver(mapNameFormSchema),
+    defaultValues: { nombre: "" },
+    mode: "onBlur",
+  });
+  const sizeForm = useForm<SizeFormInput, unknown, SizeFormOutput>({
+    resolver: zodResolver(mapCustomSizeSchema),
+    defaultValues: sizeValues(size),
+    mode: "onSubmit",
+  });
+  const { reset: resetName, handleSubmit: handleNameSubmit } = nameForm;
+  const { reset: resetSize } = sizeForm;
   const mapsQuery = useMapList(owner);
   const maps = mapsQuery.data?.pages.flat() ?? [];
   const listNeedsLogin = mapsQuery.isError && esSesionExpirada(mapsQuery.error);
@@ -73,9 +94,10 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     lastShapes.current = normalized.shapes;
     dirty.current = false;
     setCustomMode(!findMapSizePreset(normalizedSize.width, normalizedSize.height));
-    setCustomDraft(null);
+    resetName({ nombre: normalized.nombre });
+    resetSize(sizeValues(normalizedSize));
     onSize(normalizedSize);
-  }, [replace, onSize]);
+  }, [replace, onSize, resetName, resetSize]);
 
   const resetEditor = useCallback((owner: string) => {
     apply({ owner, nombre: "Mi mapa", ancho: DEFAULT_MAP_SIZE.width, alto: DEFAULT_MAP_SIZE.height, shapes: [] });
@@ -165,18 +187,19 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
   const changePreset = (id: string) => {
     if (id === "custom") {
       setCustomMode(true);
-      setCustomDraft({ width: String(size.width), height: String(size.height) });
+      resetSize(sizeValues(size));
       return;
     }
     const preset = MAP_SIZE_PRESETS.find((item) => item.id === id);
     if (!preset) return;
     setCustomMode(false);
-    setCustomDraft(null);
-    changeSize({ width: preset.width, height: preset.height });
+    if (changeSize({ width: preset.width, height: preset.height })) resetSize(sizeValues(preset));
   };
 
-  const applyCustomSize = () => {
-    if (changeSize({ width: Number(customWidth), height: Number(customHeight) })) setCustomDraft(null);
+  // Zod ya validó el formato y el rango; changeSize revisa que las figuras quepan
+  const applyCustomSize = ({ width, height }: SizeFormOutput) => {
+    const next = { width: Number(width), height: Number(height) };
+    if (changeSize(next)) resetSize(sizeValues(next));
   };
 
   useEffect(() => {
@@ -202,10 +225,13 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
   }, []);
   const { mutate: saveWorkspaceMutation } = mutations.save;
+  // también lo usa Ctrl+S: siempre pasa por la validación del nombre
   const saveMap = useCallback(() => {
     if (!workspace || busy) return;
-    saveWorkspaceMutation({ ...workspace, shapes, ancho: size.width, alto: size.height });
-  }, [workspace, busy, shapes, size.width, size.height, saveWorkspaceMutation]);
+    void handleNameSubmit(({ nombre }) =>
+      saveWorkspaceMutation({ ...workspace, nombre, shapes, ancho: size.width, alto: size.height }),
+    )();
+  }, [workspace, busy, shapes, size.width, size.height, saveWorkspaceMutation, handleNameSubmit]);
   // cada mutación conserva sus variables: se repite exactamente la operación que falló
   const retry = () => {
     const { save, open, delete: remove, upload } = mutations;
@@ -224,14 +250,25 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
     resetEditor(workspace.owner); setChoice(""); setMessage(success("Mapa nuevo, todavía sin guardar."));
   };
   return <section aria-label="Guardar y cargar mapas" className="map-controls">
-    <label>Nombre del mapa <Input aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy} value={workspace?.nombre ?? ""} onChange={(e) => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); } }} /></label>
-    <Button type="button" disabled={!workspace || busy} loading={busy} onClick={saveMap} title="Save (Ctrl+S) · Guardar mapa" aria-keyshortcuts="Control+S Meta+S">Guardar mapa</Button>
+    {/* display: contents mantiene el campo y el botón en la cuadrícula de controles */}
+    <form className="contents" noValidate onSubmit={(event) => { event.preventDefault(); saveMap(); }}>
+      <Controller control={nameForm.control} name="nombre" render={({ field, fieldState }) => (
+        <label>Nombre del mapa <Input ref={field.ref} aria-label="Nombre del mapa" maxLength={100} disabled={!workspace || busy}
+          value={field.value} onBlur={field.onBlur} error={fieldState.error?.message}
+          onChange={(e) => {
+            field.onChange(e.target.value);
+            // el borrador local también guarda el nombre para no perderlo al recargar
+            if (workspace) { dirty.current = true; setWorkspace({ ...workspace, nombre: e.target.value }); }
+          }} /></label>
+      )} />
+      <Button type="submit" onMouseDown={conservarFocoAlPulsar} className="map-save" disabled={!workspace || busy} loading={mutations.save.isPending} title="Save (Ctrl+S) · Guardar mapa" aria-keyshortcuts="Control+S Meta+S">Guardar mapa</Button>
+    </form>
     <label>Imagen de fondo <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!workspace || busy} onChange={(e) => {
       const file = e.target.files?.[0]; e.target.value = "";
       if (!file || !workspace) return;
       mutations.upload.mutate(file);
     }} /></label>
-    <button type="button" disabled={!workspace?.imagenMapa || busy} onClick={() => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, imagenMapa: null }); setMessage(success("Fondo quitado. Guarda el mapa para conservar el cambio.")); } }}>Quitar fondo</button>
+    <Button type="button" variant="secondary" disabled={!workspace?.imagenMapa || busy} onClick={() => { if (workspace) { dirty.current = true; setWorkspace({ ...workspace, imagenMapa: null }); setMessage(success("Fondo quitado. Guarda el mapa para conservar el cambio.")); } }}>Quitar fondo</Button>
     <div className="map-size-control">
       <label htmlFor="map-size">Tamaño del mapa</label>
       <select id="map-size" aria-label="Tamaño del mapa" disabled={!workspace || busy} value={customMode ? "custom" : presetId ?? "custom"} onChange={(event) => changePreset(event.target.value)}>
@@ -239,13 +276,18 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
         <option value="custom">Personalizado</option>
       </select>
     </div>
-    {(customMode || !presetId) && <div className="map-size-custom">
-      <label>Ancho (px)<input aria-label="Ancho del mapa" type="number" min={MAP_SIZE_MIN} max={MAP_SIZE_MAX} step={1} disabled={!workspace || busy} value={customWidth} onChange={(event) => setCustomDraft({ width: event.target.value, height: customHeight })} /></label>
-      <label>Alto (px)<input aria-label="Alto del mapa" type="number" min={MAP_SIZE_MIN} max={MAP_SIZE_MAX} step={1} disabled={!workspace || busy} value={customHeight} onChange={(event) => setCustomDraft({ width: customWidth, height: event.target.value })} /></label>
-      <button type="button" disabled={!workspace || busy} onClick={applyCustomSize}>Aplicar tamaño</button>
-    </div>}
-    <button type="button" disabled={!workspace || busy} onClick={() => setConfirming("new")}>Nuevo mapa</button>
-    <label>Mapas guardados <select aria-label="Mapas guardados" value={choice} onChange={(e) => setChoice(e.target.value)}><option value="">Seleccionar…</option>{maps.map((map) => <option key={map.idMapa} value={map.idMapa}>{map.nombre}</option>)}</select></label>
+    {(customMode || !presetId) && <form className="map-size-custom" noValidate onSubmit={(event) => void sizeForm.handleSubmit(applyCustomSize)(event)}>
+      {([["width", "Ancho (px)", "Ancho del mapa"], ["height", "Alto (px)", "Alto del mapa"]] as const).map(([name, label, accessibleName]) => (
+        <Controller key={name} control={sizeForm.control} name={name} render={({ field, fieldState }) => (
+          <label>{label}<Input ref={field.ref} aria-label={accessibleName} type="number" inputMode="numeric" min={MAP_SIZE_MIN} max={MAP_SIZE_MAX} step={1}
+            disabled={!workspace || busy} value={field.value} onBlur={field.onBlur} error={fieldState.error?.message}
+            onChange={(event) => field.onChange(event.target.value)} /></label>
+        )} />
+      ))}
+      <Button type="submit" onMouseDown={conservarFocoAlPulsar} variant="secondary" disabled={!workspace || busy}>Aplicar tamaño</Button>
+    </form>}
+    <Button type="button" variant="secondary" disabled={!workspace || busy} onClick={() => setConfirming("new")}>Nuevo mapa</Button>
+    <label className="map-list-field">Mapas guardados <select aria-label="Mapas guardados" value={choice} onChange={(e) => setChoice(e.target.value)}><option value="">Seleccionar…</option>{maps.map((map) => <option key={map.idMapa} value={map.idMapa}>{map.nombre}</option>)}</select></label>
     {mapsQuery.data && (
       <p role="status" aria-live="polite">
         {mapsQuery.isFetchingNextPage
@@ -267,8 +309,8 @@ export default function MapControls({ owner, shapes, replace, lock, background, 
         {mapsQuery.isFetchingNextPage ? "Cargando mapas…" : "Cargar más mapas"}
       </Button>
     )}
-    <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("load")}>Cargar</button>
-    <button type="button" disabled={!workspace || !choice || busy} onClick={() => setConfirming("delete")}>Eliminar</button>
+    <Button type="button" variant="secondary" disabled={!workspace || !choice || busy} loading={mutations.open.isPending} onClick={() => setConfirming("load")}>Cargar</Button>
+    <Button type="button" variant="secondary" disabled={!workspace || !choice || busy} loading={mutations.delete.isPending} onClick={() => setConfirming("delete")}>Eliminar</Button>
     <Alert
       className="map-feedback"
       variant={

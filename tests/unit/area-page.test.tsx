@@ -210,3 +210,29 @@ it("shows a safe not-found state for unknown areas", () => {
       .getAttribute("href")
   ).toBe("/mapa");
 });
+
+it("Guardar muestra el estado de carga de la biblioteca y no admite un segundo envío", async () => {
+  const savedArea = makeSavedArea();
+  let responder!: (r: Response) => void;
+  const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === "PATCH"
+      ? new Promise<Response>((r) => { responder = r; })
+      : Promise.resolve(new Response(JSON.stringify(savedArea), { status: 200, headers: { "Content-Type": "application/json" } })));
+  vi.stubGlobal("fetch", fetchMock);
+
+  renderWithQueryClient(<AreaInfoClient areaId="area-1" mapId="map-1" />);
+  const description = await screen.findByLabelText("Descripción");
+  fireEvent.change(description, { target: { value: "Otra descripción" } });
+  const guardar = screen.getByRole("button", { name: "Guardar" }) as HTMLButtonElement;
+  fireEvent.click(guardar);
+
+  await waitFor(() => expect(guardar.getAttribute("aria-busy")).toBe("true"));
+  expect(guardar.disabled).toBe(true);
+  fireEvent.click(guardar);
+  fireEvent.submit(guardar.closest("form")!);
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+
+  responder(new Response(JSON.stringify({ ...savedArea, descripcion: "Otra descripción", version: 2 }), { status: 200, headers: { "Content-Type": "application/json" } }));
+  await screen.findByText("Información guardada.");
+  expect(guardar.getAttribute("aria-busy")).toBe("false");
+});
