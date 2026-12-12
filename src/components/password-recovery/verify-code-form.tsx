@@ -1,17 +1,19 @@
 "use client";
 
+import { useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { RefreshCwIcon } from "lucide-react";
-
 import { Button, Card } from "@lenonwolf/scre-design-system";
-import { submitButtonStyle, conservarFocoAlPulsar } from "@/components/ui/submit-button";
+import {
+  conservarFocoAlPulsar,
+  submitButtonStyle,
+} from "@/components/ui/submit-button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import {
   InputOTP,
@@ -21,29 +23,31 @@ import {
 } from "@/components/ui/input-otp";
 import { useHydrated } from "@/components/onboarding/forms";
 import {
-  codigoSchema,
   CODIGO_LONGITUD,
-  COOLDOWN_REENVIO_SEGUNDOS,
+  codigoSchema,
 } from "@/lib/contracts/password-recovery";
-import { enviarCodigo, solicitarCodigo, RecoveryFailure } from "@/lib/client/password-recovery";
-import { SOPORTE_CORREO, SOPORTE_NOTA } from "@/lib/site-info";
+import {
+  RecoveryFailure,
+  enviarCodigo,
+  solicitarCodigo,
+} from "@/lib/client/password-recovery";
+import { SupportContact } from "./support-contact";
+import { formatoTiempo, useResendCooldown } from "./use-resend-cooldown";
 
 // a 360 px las 6 casillas deben caber dentro de la tarjeta: 40 px de ancho y 44 px desde 420 px
 const clasesSlot =
   "*:data-[slot=input-otp-slot]:h-12 *:data-[slot=input-otp-slot]:w-10 *:data-[slot=input-otp-slot]:text-xl min-[420px]:*:data-[slot=input-otp-slot]:w-11";
 
-const formatoTiempo = (segundos: number) =>
-  `${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")}`;
-
 export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
   const hydrated = useHydrated();
   const router = useRouter();
-  const form = useForm<z.infer<typeof codigoSchema>>({
-    resolver: zodResolver(codigoSchema),
-    defaultValues: { codigo: "" },
-    mode: "onBlur",
-    shouldFocusError: true,
+  const botonReenviar = useRef<HTMLButtonElement>(null);
+  const { espera, aviso, reiniciarEspera } = useResendCooldown();
+  const [estadoCodigo, setEstadoCodigo] = useState({
+    agotado: false,
+    reiniciar: false,
   });
+
   const {
     clearErrors,
     control,
@@ -52,44 +56,14 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
     reset,
     setError,
     setValue,
-  } = form;
+  } = useForm<z.infer<typeof codigoSchema>>({
+    resolver: zodResolver(codigoSchema),
+    defaultValues: { codigo: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+
   const codigo = useWatch({ control, name: "codigo" }) ?? "";
-  const [agotado, setAgotado] = useState(false);
-  const [reiniciar, setReiniciar] = useState(false);
-  // el codigo acaba de enviarse al llegar a esta pantalla, por eso la espera empieza completa
-  const [espera, setEspera] = useState(COOLDOWN_REENVIO_SEGUNDOS);
-  const [reenviado, setReenviado] = useState(false);
-  const [soporte, setSoporte] = useState(false);
-  const botonSoporte = useRef<HTMLButtonElement>(null);
-  const botonReenviar = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!soporte) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSoporte(false);
-        botonSoporte.current?.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [soporte]);
-
-  useEffect(() => {
-    if (espera <= 0) return;
-    const id = setTimeout(() => setEspera((s) => s - 1), 1000);
-    return () => clearTimeout(id);
-  }, [espera]);
-
-  // el aviso se deriva del estado: los lectores de pantalla solo oyen cuando cambia
-  // (al reenviar y al quedar disponible otra vez), no cada segundo de la cuenta regresiva
-  const aviso = !reenviado
-    ? ""
-    : espera > 0
-      ? `Si el correo está registrado, enviamos un código nuevo. Podrás reenviar de nuevo en ${COOLDOWN_REENVIO_SEGUNDOS} segundos.`
-      : "Ya puedes reenviar el código.";
 
   const verifyMutation = useMutation({
     mutationFn: ({ codigo }: z.infer<typeof codigoSchema>) =>
@@ -103,29 +77,30 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
       const errorMessage =
         detalle?.message ??
         "El servicio no está disponible. Inténtalo más tarde.";
-      setReiniciar(detalle?.options.reiniciar === true);
-      if (detalle?.options.agotado) {
-        setAgotado(true);
+      const seAgoto = Boolean(detalle?.options.agotado);
+
+      setEstadoCodigo((prev) => ({
+        agotado: seAgoto ? true : prev.agotado,
+        reiniciar: detalle?.options.reiniciar === true,
+      }));
+      if (seAgoto) {
         requestAnimationFrame(() => botonReenviar.current?.focus());
       }
-      setValue("codigo", "", {
-        shouldDirty: false,
-        shouldValidate: false,
-      });
+      setValue("codigo", "", { shouldDirty: false, shouldValidate: false });
       setError(
         "codigo",
         { type: "server", message: errorMessage },
-        { shouldFocus: !detalle?.options.agotado },
+        { shouldFocus: !seAgoto },
       );
     },
   });
+
   const resendMutation = useMutation({
     mutationFn: () => solicitarCodigo(),
     onSuccess: () => {
       reset({ codigo: "" });
-      setAgotado(false);
-      setEspera(COOLDOWN_REENVIO_SEGUNDOS);
-      setReenviado(true);
+      setEstadoCodigo((prev) => ({ ...prev, agotado: false }));
+      reiniciarEspera();
     },
     onError: (failure) => {
       setError("root.server", {
@@ -142,13 +117,15 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
   const reenviando = resendMutation.isPending;
   const codigoError = formState.errors.codigo?.message;
   const requestError = formState.errors.root?.server?.message;
+
   const verificar = handleSubmit((values) => {
-    if (!hydrated || verifyMutation.isPending || agotado) return;
+    if (!hydrated || busy || estadoCodigo.agotado) return;
     clearErrors("root.server");
     verifyMutation.mutate(values);
   });
+
   function reenviar() {
-    if (espera > 0 || resendMutation.isPending) return;
+    if (espera > 0 || reenviando) return;
     clearErrors("codigo");
     clearErrors("root.server");
     resendMutation.mutate();
@@ -156,17 +133,16 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
 
   return (
     <Card className="mx-auto w-full max-w-md">
-      <form
-        noValidate
-        onSubmit={verificar}
-        aria-busy={busy}
-      >
+      <form noValidate onSubmit={verificar} aria-busy={busy}>
         <header className="grid gap-2">
           <span className="eyebrow">VERIFICACIÓN</span>
-          <h1 className="m-0 text-2xl font-medium tracking-tight">Verifica tu identidad</h1>
+          <h1 className="m-0 text-2xl font-medium tracking-tight">
+            Verifica tu identidad
+          </h1>
           <p className="text-sm leading-6 text-deep">
             Escribe el código de 6 dígitos que enviamos a{" "}
-            <span className="font-semibold">{maskedEmail}</span>. Vence en 10 minutos.
+            <span className="font-semibold">{maskedEmail}</span>. Vence en 10
+            minutos.
           </p>
           <Link
             href="/recuperar-contrasena"
@@ -175,10 +151,13 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
             Cambiar correo
           </Link>
         </header>
+
         <div className="mt-4">
           <Field>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <FieldLabel htmlFor="codigo-verificacion">Código de verificación</FieldLabel>
+              <FieldLabel htmlFor="codigo-verificacion">
+                Código de verificación
+              </FieldLabel>
               <Button
                 ref={botonReenviar}
                 type="button"
@@ -189,9 +168,14 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                 onClick={reenviar}
               >
                 <RefreshCwIcon aria-hidden="true" />
-                {reenviando ? "Reenviando…" : espera > 0 ? `Reenviar en ${formatoTiempo(espera)}` : "Reenviar código"}
+                {reenviando
+                  ? "Reenviando…"
+                  : espera > 0
+                    ? `Reenviar en ${formatoTiempo(espera)}`
+                    : "Reenviar código"}
               </Button>
             </div>
+
             <Controller
               control={control}
               name="codigo"
@@ -211,7 +195,7 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                     clearErrors("codigo");
                     clearErrors("root.server");
                   }}
-                  disabled={!hydrated || busy || agotado}
+                  disabled={!hydrated || busy || estadoCodigo.agotado}
                   required
                   aria-invalid={Boolean(fieldState.error)}
                   aria-describedby={`codigo-ayuda${fieldState.error ? " codigo-error" : ""}`}
@@ -238,17 +222,22 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
                 </InputOTP>
               )}
             />
+
             <FieldDescription id="codigo-ayuda" className="text-deep">
               Revisa también la carpeta de spam. Cada código solo sirve una vez.
             </FieldDescription>
+
             {codigoError && (
               <p className="field-error" id="codigo-error" role="alert">
                 <span aria-hidden="true">!</span>
                 {codigoError}
-                {reiniciar && (
+                {estadoCodigo.reiniciar && (
                   <>
                     {" "}
-                    <Link href="/recuperar-contrasena" className="underline underline-offset-4">
+                    <Link
+                      href="/recuperar-contrasena"
+                      className="underline underline-offset-4"
+                    >
                       Volver a empezar
                     </Link>
                   </>
@@ -270,46 +259,24 @@ export function VerifyCodeForm({ maskedEmail }: { maskedEmail: string }) {
             )}
           </Field>
         </div>
+
         <div className="mt-4 flex flex-col items-stretch gap-3">
           <Field>
             <Button
-              type="submit" onMouseDown={conservarFocoAlPulsar}
+              type="submit"
+              onMouseDown={conservarFocoAlPulsar}
               variant="primary"
               style={submitButtonStyle}
-              disabled={!hydrated || agotado || codigo.length !== CODIGO_LONGITUD}
+              disabled={
+                !hydrated ||
+                estadoCodigo.agotado ||
+                codigo.length !== CODIGO_LONGITUD
+              }
               loading={busy}
             >
               {busy ? "Verificando…" : "Verificar"}
             </Button>
-            <div className="text-sm text-deep">
-              ¿Problemas para iniciar sesión?{" "}
-              <Button
-                ref={botonSoporte}
-                type="button"
-                variant="secondary"
-                style={{ minHeight: "44px", padding: "8px 12px", fontSize: "12px" }}
-                aria-expanded={soporte}
-                aria-controls="soporte-panel"
-                onClick={() => setSoporte((abierto) => !abierto)}
-              >
-                Contactar soporte
-              </Button>
-              {soporte && (
-                <div
-                  id="soporte-panel"
-                  className="mt-1 rounded border border-forest bg-sage p-3 text-xs leading-relaxed"
-                >
-                  <p className="font-semibold">Soporte</p>
-                  <a
-                    href={`mailto:${SOPORTE_CORREO}`}
-                    className="break-all font-mono text-[12px] underline underline-offset-2"
-                  >
-                    {SOPORTE_CORREO}
-                  </a>
-                  <p className="mt-1">{SOPORTE_NOTA}</p>
-                </div>
-              )}
-            </div>
+            <SupportContact />
           </Field>
         </div>
       </form>

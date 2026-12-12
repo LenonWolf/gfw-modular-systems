@@ -50,3 +50,4 @@ next-env.d.ts
 # Local browser test artifacts
 /test-results/
 /playwright-report/
+/blob-report/
