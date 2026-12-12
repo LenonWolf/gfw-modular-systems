@@ -10,12 +10,12 @@ La aplicación compone sus controles con `@lenonwolf/scre-design-system` (instal
 | Activación de cuenta | `src/components/auth/activar-cuenta-form.tsx` | `Button` |
 | Recuperación de contraseña | `src/components/password-recovery/*.tsx` | `Button`, `Card` (verificación del código) |
 | Aviso de sesión por expirar | `src/components/auth/session-timeout-guard.tsx` | `Button`, `Input` (el diálogo es nativo, ver excepciones) |
-| Panel de empresa | `src/components/panel/company-panel.tsx` | `Alert`, `Button`, `Card`, `Dropdown`, `Input`, tokens `colors` y `spacing` |
+| Panel de empresa | `src/components/panel/company-panel.tsx`, `panel-navigation.tsx`, `panel-shared.tsx`, `sections/*.tsx` | `Alert`, `Button`, `Card`, tokens `colors` y `spacing` |
 | Áreas del panel | `src/components/panel/panel-areas.tsx` | `Button` |
-| Administradores | `src/components/panel/admin-crud.tsx` | `Alert`, `Button`, `Card`, `Input`, `Modal`, tokens |
+| Administradores | `src/components/panel/admin-crud.tsx`, `admin/*.tsx` | `Alert`, `Button`, `Card`, `Input`, `Modal`, tokens |
 | Cerrar sesión | `src/components/onboarding/session-actions.tsx` | `Button`, tokens `colors` |
-| Editor de mapas | `src/components/map/map-controls.tsx`, `mapa.tsx`, `editor/map-overlays.tsx`, `selection-size-control.tsx` | `Button`, `Input` (nombre del mapa, tamaño personalizado, tamaño de la selección, nombre del área), `Alert` |
-| Información de un área | `src/app/mapa/areas/[id]/area-info-client.tsx` | `Button`, `Input` |
+| Editor de mapas | `src/components/map/map-controls.tsx`, `controls/*.tsx`, `mapa.tsx`, `editor/*.tsx`, `selection-size-control.tsx` | `Button`, `Input` (nombre del mapa, tamaño personalizado, tamaño de la selección, nombre del área), `Alert` |
+| Información de un área | `src/app/mapa/areas/[id]/area-info-form.tsx`, `area-image-section.tsx`, `saved-area-client.tsx` | `Button`, `Input` |
 | Confirmaciones (nuevo, abrir y eliminar mapa; recargar área) | `src/components/ui/confirm-dialog.tsx` | `Modal` |
 | Errores de ruta | `src/app/error.tsx`, `src/app/global-error.tsx` | `Button` (variante primaria en "Reintentar") |
 | Sin conexión | `src/app/offline/page.tsx` | `Alert`, `Button`, `Card` |
@@ -63,7 +63,7 @@ Otros elementos nativos que no son `<button>`:
 ## Limitaciones de la biblioteca (mejoras futuras)
 
 - **Foco:** `Button` fija `outline: none` en línea. `globals.css` repone un contorno `#113323` de 2 px para los botones de la biblioteca (`#A4F4CF` sobre superficies oscuras con `focus-visible:outline-mint!`); ver «Foco visible» en `docs/brand-guidelines.md`. Conviene que la biblioteca incluya su propio `:focus-visible`.
-- **Deshabilitado:** `#688F7D` al 60 % de opacidad queda en 2.16:1. Para un botón que pasa deshabilitado mucho tiempo se pasa `style={{ color: colors.text, opacity: 1, border: "1px dashed …" }}` (ver «Limpiar filtros» en `admin-crud.tsx`).
+- **Deshabilitado:** `#688F7D` al 60 % de opacidad queda en 2.16:1. Para un botón que pasa deshabilitado mucho tiempo se pasa `style={{ color: colors.text, opacity: 1, border: "1px dashed …" }}` (ver «Limpiar filtros» en `admin/admin-list-card.tsx`).
 - **Variante inversa:** no existe para superficies oscuras; hoy se resuelve con la variante primaria y un borde menta.
 - **Pie del `Modal`:** no permite un botón `submit` ni impedir que se descarte.
 - **Tokens:** los nombres no coinciden con los de la app (ver `docs/brand-guidelines.md`).
