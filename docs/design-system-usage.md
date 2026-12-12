@@ -14,7 +14,7 @@ La aplicación compone sus controles con `@lenonwolf/scre-design-system` (instal
 | Áreas del panel | `src/components/panel/panel-areas.tsx` | `Button` |
 | Administradores | `src/components/panel/admin-crud.tsx` | `Alert`, `Button`, `Card`, `Input`, `Modal`, tokens |
 | Cerrar sesión | `src/components/onboarding/session-actions.tsx` | `Button`, tokens `colors` |
-| Editor de mapas | `src/components/map/map-controls.tsx`, `mapa.tsx`, `selection-size-control.tsx` | `Button`, `Input` (nombre del mapa, tamaño personalizado, tamaño de la selección, nombre del área), `Alert` |
+| Editor de mapas | `src/components/map/map-controls.tsx`, `mapa.tsx`, `editor/map-overlays.tsx`, `selection-size-control.tsx` | `Button`, `Input` (nombre del mapa, tamaño personalizado, tamaño de la selección, nombre del área), `Alert` |
 | Información de un área | `src/app/mapa/areas/[id]/area-info-client.tsx` | `Button`, `Input` |
 | Confirmaciones (nuevo, abrir y eliminar mapa; recargar área) | `src/components/ui/confirm-dialog.tsx` | `Modal` |
 | Errores de ruta | `src/app/error.tsx`, `src/app/global-error.tsx` | `Button` (variante primaria en "Reintentar") |
@@ -36,7 +36,7 @@ La columna «Botones» es el número de `<button>` nativos del archivo. `tests/u
 <!-- tabla-excepciones:inicio -->
 | Archivo | Control | Botones | Motivo |
 | --- | --- | --- | --- |
-| `src/components/map/mapa.tsx` | Herramientas del editor (seleccionar, línea, cuadrado, triángulo, polígono, nodo, puerta, unir, información del área, panel de áreas, imán) y borrar selección | 12 | Solo icono, estado con `aria-pressed`/`aria-expanded` y tamaño compacto de 64 px en una barra densa. |
+| `src/components/map/editor/map-toolbar.tsx` | Herramientas del editor (seleccionar, línea, cuadrado, triángulo, polígono, nodo, puerta, unir, información del área, panel de áreas, imán) y borrar selección | 12 | Solo icono, estado con `aria-pressed`/`aria-expanded` y tamaño compacto de 64 px en una barra densa. |
 | `src/components/panel/panel-navigation.tsx` | Navegación de secciones | 1 | Navegación entre vistas con `aria-current` dentro de `<nav>`; `Tabs` de la biblioteca usa `role="tablist"`, otra semántica. |
 | `src/components/panel/sections/overview-section.tsx` | Tarjetas de resumen (mapas, áreas, módulos) | 1 | Tarjeta que navega a una sección, con etiqueta, número e icono. |
 | `src/components/panel/sections/modules-section.tsx` | Tarjetas de módulos | 1 | Tarjeta seleccionable con `aria-pressed` y contenido compuesto. |
@@ -52,11 +52,11 @@ Otros elementos nativos que no son `<button>`:
 | --- | --- | --- |
 | `src/components/auth/session-timeout-guard.tsx` | `<dialog>` del aviso de sesión | No debe descartarse; el `Modal` de la biblioteca siempre cierra con Escape y clic fuera. Sus botones sí son de la biblioteca. |
 | `src/components/panel/panel-navigation.tsx` | `<dialog>` del menú móvil | Drawer lateral a pantalla completa; el `Modal` es un cuadro centrado de 480 px. |
-| `src/components/map/mapa.tsx` | `<dialog>` para nombrar un área | Formulario con validación dentro del diálogo; el pie del `Modal` no admite un botón `submit`. Sus botones sí son de la biblioteca. |
+| `src/components/map/editor/map-overlays.tsx` | `<dialog>` para nombrar un área | Formulario con validación dentro del diálogo; el pie del `Modal` no admite un botón `submit`. Sus botones sí son de la biblioteca. |
 | `src/components/map/area-panel.tsx` | `<dialog>` lateral de áreas | Panel lateral, no un cuadro centrado. |
 | Editor de mapas | `<input>` de archivo y de color, `<select>` de tamaño | La biblioteca no tiene selector de archivo ni de color; su `Dropdown` no admite `optgroup` (tamaños por grupo). |
 | `src/components/map/map-controls.tsx` | `<select>` de mapas guardados | Pendiente de migrar a `Dropdown` (mejora futura). |
-| `src/components/map/mapa.tsx` | `<input>` para renombrar un área sobre el lienzo | Se posiciona en coordenadas del lienzo y se ajusta al ancho de la etiqueta; el `Input` de la biblioteca ocupa su propio bloque con etiqueta. |
+| `src/components/map/editor/map-stage.tsx` | `<input>` para renombrar un área sobre el lienzo | Se posiciona en coordenadas del lienzo y se ajusta al ancho de la etiqueta; el `Input` de la biblioteca ocupa su propio bloque con etiqueta. |
 | `src/components/onboarding/registration-steps.tsx`, `area-info-client.tsx` | `<input type="file">` del logo y de la imagen del área | Sin equivalente en la biblioteca. |
 | `src/components/password-recovery/verify-code-form.tsx` | Campo del código (`input-otp`) | Un dígito por casilla; la biblioteca no tiene un campo de código. |
 
