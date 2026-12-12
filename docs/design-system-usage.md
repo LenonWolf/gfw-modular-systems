@@ -37,9 +37,9 @@ La columna «Botones» es el número de `<button>` nativos del archivo. `tests/u
 | Archivo | Control | Botones | Motivo |
 | --- | --- | --- | --- |
 | `src/components/map/mapa.tsx` | Herramientas del editor (seleccionar, línea, cuadrado, triángulo, polígono, nodo, puerta, unir, información del área, panel de áreas, imán) y borrar selección | 12 | Solo icono, estado con `aria-pressed`/`aria-expanded` y tamaño compacto de 64 px en una barra densa. |
-| `src/components/panel/company-panel.tsx` | Navegación de secciones | 1 | Navegación entre vistas con `aria-current` dentro de `<nav>`; `Tabs` de la biblioteca usa `role="tablist"`, otra semántica. |
-| `src/components/panel/company-panel.tsx` | Tarjetas de resumen (mapas, áreas, módulos) | 1 | Tarjeta que navega a una sección, con etiqueta, número e icono. |
-| `src/components/panel/company-panel.tsx` | Tarjetas de módulos | 1 | Tarjeta seleccionable con `aria-pressed` y contenido compuesto. |
+| `src/components/panel/panel-navigation.tsx` | Navegación de secciones | 1 | Navegación entre vistas con `aria-current` dentro de `<nav>`; `Tabs` de la biblioteca usa `role="tablist"`, otra semántica. |
+| `src/components/panel/sections/overview-section.tsx` | Tarjetas de resumen (mapas, áreas, módulos) | 1 | Tarjeta que navega a una sección, con etiqueta, número e icono. |
+| `src/components/panel/sections/modules-section.tsx` | Tarjetas de módulos | 1 | Tarjeta seleccionable con `aria-pressed` y contenido compuesto. |
 | `src/components/panel/panel-areas.tsx` | Encabezado desplegable de cada área | 1 | Botón que ocupa todo el `h3` con `aria-pressed`/`aria-expanded`. |
 | `src/components/onboarding/forms.tsx` | Mostrar u ocultar contraseña | 1 | Interruptor con solo icono y `aria-pressed`, dentro del campo. |
 | `src/components/ui/toast.tsx` | Cerrar notificación | 1 | Cerrar con solo icono (`aria-label`, icono con `aria-hidden`). |
@@ -51,7 +51,7 @@ Otros elementos nativos que no son `<button>`:
 | Archivo | Elemento | Motivo |
 | --- | --- | --- |
 | `src/components/auth/session-timeout-guard.tsx` | `<dialog>` del aviso de sesión | No debe descartarse; el `Modal` de la biblioteca siempre cierra con Escape y clic fuera. Sus botones sí son de la biblioteca. |
-| `src/components/panel/company-panel.tsx` | `<dialog>` del menú móvil | Drawer lateral a pantalla completa; el `Modal` es un cuadro centrado de 480 px. |
+| `src/components/panel/panel-navigation.tsx` | `<dialog>` del menú móvil | Drawer lateral a pantalla completa; el `Modal` es un cuadro centrado de 480 px. |
 | `src/components/map/mapa.tsx` | `<dialog>` para nombrar un área | Formulario con validación dentro del diálogo; el pie del `Modal` no admite un botón `submit`. Sus botones sí son de la biblioteca. |
 | `src/components/map/area-panel.tsx` | `<dialog>` lateral de áreas | Panel lateral, no un cuadro centrado. |
 | Editor de mapas | `<input>` de archivo y de color, `<select>` de tamaño | La biblioteca no tiene selector de archivo ni de color; su `Dropdown` no admite `optgroup` (tamaños por grupo). |
