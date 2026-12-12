@@ -38,6 +38,7 @@ vi.mock("@/lib/password", () => ({ verifyPassword: mocks.verify, hashPassword: m
 
 import { restablecerContrasenia, solicitarRecuperacion, verificarCodigo } from "@/lib/server/recovery";
 import { hashCodigo, hashToken } from "@/lib/server/recovery-crypto";
+import { SOPORTE_CORREO } from "@/lib/site-info";
 
 const admin = {
   idAdmin: "admin-a",
@@ -304,7 +305,7 @@ describe("restablecerContrasenia", () => {
     await restablecerContrasenia("token", NUEVA);
     const correo = mocks.mail.mock.calls[0][0];
     expect(correo.para).toBe("admin@empresa.mx");
-    expect(correo.texto).toContain("l22121300@morelia.tecnm.mx");
+    expect(correo.texto).toContain(SOPORTE_CORREO);
     expect(JSON.stringify(correo)).not.toContain(NUEVA);
   });
 

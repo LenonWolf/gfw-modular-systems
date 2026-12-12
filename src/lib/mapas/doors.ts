@@ -198,11 +198,22 @@ export const findDoorTarget = (
   return best ? { edge: best.edge, offset: best.offset, width: best.width } : null;
 };
 
+let doorFallbackCounter = 0;
+
 const randomId = () => {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
+  const webCrypto = globalThis.crypto;
+  if (webCrypto) {
+    if (typeof webCrypto.randomUUID === "function") {
+      return webCrypto.randomUUID();
+    }
+    if (typeof webCrypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      webCrypto.getRandomValues(buf);
+      return `door-${Date.now()}-${buf[0]}`;
+    }
   }
-  return `door-${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+  doorFallbackCounter += 1;
+  return `door-${Date.now()}-${doorFallbackCounter}`;
 };
 
 export const createDoor = (points: number[], target: DoorTarget): Door => ({

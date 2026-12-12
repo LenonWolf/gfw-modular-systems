@@ -23,3 +23,11 @@ catalog and any generated `design-system/MASTER.md`. Preserve the palette
 `#A4F4CF`, `#A9C2B6`, `#688F7D`, `#315C48`, `#113323` and reuse the existing
 Tailwind theme tokens. Adapt suggestions to this brand instead of replacing it.
 Check text/background contrast, visible focus and reduced-motion states.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

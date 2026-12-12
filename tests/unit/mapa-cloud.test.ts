@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
-import { api, hydrate, saveWorkspace, cachedWorkspace, type CloudMap } from "@/lib/mapas/cloud";
+import { api, deleteMap, hydrate, saveWorkspace, cachedWorkspace, type CloudMap } from "@/lib/mapas/cloud";
 import { getArea } from "@/lib/mapas/area-storage";
 const map: CloudMap = { idMapa: "baee1f04-46db-4b96-8709-7140acd98a24", nombre: "Prueba", version: 1, ancho: 900, alto: 600, imagenMapa: null, figuras: [
   { idFigura: "cc7c6c7c-22d4-4c5b-9f3f-219e37c15917", tipo: "LINEA", vertices: [{ x: 1, y: 2 }, { x: 3, y: 4 }], color: null, rotacion: 0, area: null },
@@ -72,4 +72,10 @@ it("no reemplaza el borrador con una respuesta de conflicto", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "El mapa cambió" }), { status: 409 })));
   await expect(saveWorkspace(hydrate(map, "empresa"))).rejects.toThrow("El mapa cambió");
   expect(cachedWorkspace()).toBeNull();
+});
+it("elimina un mapa con DELETE", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true, idMapa: map.idMapa })));
+  vi.stubGlobal("fetch", fetchMock);
+  await deleteMap(map.idMapa);
+  expect(fetchMock).toHaveBeenCalledWith(`/api/mapas/${map.idMapa}`, { method: "DELETE", cache: "no-store" });
 });

@@ -5,6 +5,8 @@ import { AppError, manejarError } from "@/lib/errors";
 import { mapaSchema, actualizarMapaSchema, mapaIdSchema } from "@/lib/validation/mapas";
 import type { z } from "zod";
 import { ZodError } from "zod";
+import { verificarOrigen } from "@/lib/server/recovery-http";
+import { deleteLogo } from "@/lib/server/logo";
 
 import { registrarBitacora } from "../audit";
 
@@ -164,6 +166,59 @@ export async function actualizarMapa(req: Request, id: string) {
     });
   } catch (error) {
     await registrarRechazo(sesion, "MAPA_ACTUALIZACION_FALLIDA", error, { idMapa: idSeguro(id) });
+    throw error;
+  }
+}
+
+export async function eliminarMapa(req: Request, id: string) {
+  const sesion = await cuenta();
+  const { idEmp, idAdmin } = sesion;
+  let imagePaths: string[] = [];
+  try {
+    mapaIdSchema.parse(id);
+    verificarOrigen(req);
+    await prisma.$transaction(async (tx) => {
+      const mapa = await tx.mapa.findFirst({
+        where: { idMapa: id, idEmp },
+        select: {
+          idMapa: true,
+          nombre: true,
+          imagenMapa: true,
+          figuras: { select: { area: { select: { nombre: true, imagen: true } } } },
+        },
+      });
+      if (!mapa) throw new AppError(404, "Mapa no encontrado");
+
+      const paths = [
+        mapa.imagenMapa,
+        ...mapa.figuras.flatMap((figura) => (figura.area?.imagen ? [figura.area.imagen] : [])),
+      ].filter((path): path is string => Boolean(path));
+      imagePaths = Array.from(new Set(paths));
+
+      await tx.mapa.delete({ where: { idMapa: id } });
+      await registrarBitacora({
+        idEmp,
+        idAdmin,
+        accion: "MAPA_ELIMINADO",
+        entidad: "Mapa",
+        detalle: {
+          idMapa: id,
+          nombre: mapa.nombre,
+          figuras: mapa.figuras.length,
+          areas: mapa.figuras.flatMap((figura) => (figura.area ? [figura.area.nombre] : [])),
+        },
+      }, tx);
+    });
+
+    // La fila ya no existe: las imágenes se retiran en best-effort para no bloquear el borrado.
+    for (const path of imagePaths) {
+      try { await deleteLogo(path); }
+      catch { console.error("[MAPA_CLEANUP_PENDING]", { idMapa: id, path }); }
+    }
+
+    return { ok: true, idMapa: id };
+  } catch (error) {
+    await registrarRechazo(sesion, "MAPA_ELIMINACION_FALLIDA", error, { idMapa: idSeguro(id) });
     throw error;
   }
 }

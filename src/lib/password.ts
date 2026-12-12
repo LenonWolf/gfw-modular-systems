@@ -1,20 +1,27 @@
+import { randomBytes } from "node:crypto";
 import { hash, compare } from "bcryptjs";
 
-const COST = 12; // para que sea >= 10
+const COST = 12;
+
+let dummyHashPromise: Promise<string> | null = null;
+
+function getDummyHash(): Promise<string> {
+    if (!dummyHashPromise) {
+        dummyHashPromise = hash(randomBytes(32).toString("hex"), COST);
+    }
+    return dummyHashPromise;
+}
 
 export function hashPassword(plain: string): Promise<string> {
-  return hash(plain, COST);
+    return hash(plain, COST);
 }
 
 export function verifyPassword(plain: string, hashed: string): Promise<boolean> {
-    return compare(plain, hashed)
+    return compare(plain, hashed);
 }
 
-const DUMMY_HASH = "$2b$12$CwTycUXWue0Thq9StjUM0uJ8.6ZBjfJZqW3k6QWxo5PzE8wZ0YH1u";
-// este hash sirve para que no se revele si el usario existe o si el correo esta registrado
-// epico
-
-export async function verifyPasswordDummy(plain:string): Promise<false> {
-    await compare(plain, DUMMY_HASH);
+export async function verifyPasswordDummy(plain: string): Promise<false> {
+    const dummyHash = await getDummyHash();
+    await compare(plain, dummyHash);
     return false;
 }

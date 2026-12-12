@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { renderWithQueryClient } from "./query-test-utils";
 
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: { children: React.ReactNode; href: string }) => (
@@ -15,6 +16,7 @@ import TermsPage from "@/app/condiciones-de-uso/page";
 import Home from "@/app/page";
 import { AuthShell } from "@/components/onboarding/visuals";
 import { LegalLinks } from "@/components/legal/legal-links";
+import { SOPORTE_CORREO } from "@/lib/site-info";
 
 afterEach(cleanup);
 
@@ -39,7 +41,7 @@ it("el aviso de privacidad cubre el contenido minimo y nombra al responsable", (
   }
   expect(screen.getByText(/Última actualización/)).toBeTruthy();
   expect(screen.getAllByText(/Instituto Tecnológico de Morelia/).length).toBeGreaterThan(0);
-  expect(screen.getAllByText("l22121300@morelia.tecnm.mx").length).toBeGreaterThan(0);
+  expect(screen.getAllByText(SOPORTE_CORREO).length).toBeGreaterThan(0);
   expect(screen.getByText(/Por confirmar/)).toBeTruthy();
 });
 
@@ -109,7 +111,7 @@ it("los enlaces legales de los pies miden al menos 44 px de alto", () => {
 it("Sign-Up muestra el aviso de aceptacion solo en el paso de la cuenta, con enlaces en pestaña nueva", async () => {
   const { RegistrationForm } = await import("@/components/onboarding/forms");
   const { fireEvent } = await import("@testing-library/react");
-  render(<RegistrationForm />);
+  renderWithQueryClient(<RegistrationForm />);
   expect(screen.queryByText(/Al crear tu cuenta aceptas/)).toBeNull();
 
   const cambiar = (etiqueta: string, valor: string) =>
@@ -136,4 +138,18 @@ it("Sign-Up muestra el aviso de aceptacion solo en el paso de la cuenta, con enl
     expect(enlace.textContent).toContain("se abre en una pestaña nueva");
     expect(enlace.className).toContain("min-h-11");
   }
+});
+
+it("no muestra error de municipio mientras el estado está vacío y el campo deshabilitado", async () => {
+  const { RegistrationForm } = await import("@/components/onboarding/forms");
+  const { fireEvent } = await import("@testing-library/react");
+  renderWithQueryClient(<RegistrationForm />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+  const municipio = await screen.findByLabelText("Municipio o alcaldía") as HTMLSelectElement;
+  expect(municipio.disabled).toBe(true);
+  expect(municipio.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.queryByText("Selecciona un municipio o alcaldía.")).toBeNull();
+  expect(screen.queryByText("Selecciona un municipio del estado indicado.")).toBeNull();
 });

@@ -24,7 +24,7 @@ export function LegalPage({
   sections: LegalSection[];
 }) {
   return (
-    <div className="mx-auto max-w-[1100px] px-[6%] pb-10">
+    <div className="mx-auto flex min-h-screen max-w-[1100px] flex-col px-[6%] pb-10">
       <header className="flex items-center justify-between gap-4 border-b border-deep/20 py-6 print:hidden">
         <Brand />
         <Link
@@ -35,7 +35,7 @@ export function LegalPage({
         </Link>
       </header>
 
-      <main id="main-content" className="grid gap-10 py-10 min-[900px]:grid-cols-[240px_1fr]">
+      <main id="main-content" className="grid flex-1 gap-10 py-10 min-[900px]:grid-cols-[240px_1fr]">
         <nav
           aria-label="Contenido del documento"
           className="print:hidden min-[900px]:sticky min-[900px]:top-6 min-[900px]:self-start"
@@ -83,7 +83,7 @@ export function LegalPage({
         </article>
       </main>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-deep/20 pt-4 text-xs print:hidden">
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-deep/20 pt-4 text-xs print:hidden">
         <span>© 2026 GFW Modular Systems</span>
         <LegalLinks />
       </footer>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), fetch: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -17,18 +18,29 @@ import { VerifyCodeForm } from "@/components/password-recovery/verify-code-form"
 import { RequestForm } from "@/components/password-recovery/request-form";
 import { NewPasswordForm } from "@/components/password-recovery/new-password-form";
 import { LoginForm } from "@/components/onboarding/forms";
+import { SOPORTE_CORREO } from "@/lib/site-info";
 
 const respuesta = (status: number, cuerpo: unknown) =>
   Promise.resolve(new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json" } }));
+const originalElementFromPoint = document.elementFromPoint;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  if (!originalElementFromPoint) {
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => document.body,
+    });
+  }
   vi.stubGlobal("fetch", mocks.fetch);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   mocks.fetch.mockImplementation(() => respuesta(200, { ok: true }));
 });
 afterEach(() => {
   cleanup();
+  if (!originalElementFromPoint) {
+    Reflect.deleteProperty(document, "elementFromPoint");
+  }
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -40,9 +52,14 @@ it("la pantalla de verificacion muestra el correo enmascarado y no ofrece 'no te
   render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
   expect(screen.getByText("a***@empresa.mx")).toBeTruthy();
   expect(screen.getByRole("heading", { name: /Verifica tu identidad/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Cambiar correo" }).getAttribute("href")).toBe("/recuperar-contrasena");
   expect(screen.queryByText(/no tengo acceso|no tienes acceso|ya no tienes/i)).toBeNull();
   expect(screen.getByRole("button", { name: "Contactar soporte" })).toBeTruthy();
   expect((screen.getByRole("button", { name: "Verificar" }) as HTMLButtonElement).disabled).toBe(true);
+  // botón de la biblioteca: deshabilitado de verdad y con borde sólido (no se comunica solo con un borde punteado)
+  const reenviar = screen.getByRole("button", { name: /Reenviar en/ }) as HTMLButtonElement;
+  expect(reenviar.disabled).toBe(true);
+  expect(reenviar.style.border).toContain("solid");
 });
 
 it("solo permite reenviar tras la espera y la muestra como cuenta regresiva", () => {
@@ -68,22 +85,23 @@ it("reenvia el codigo sin enviar el correo (el servidor lo toma de la cookie)", 
   await screen.findByRole("button", { name: /Reenviar en 1:00/ });
 });
 
-it("el panel de soporte muestra el correo de prueba como texto y se cierra con Escape", () => {
+it("el panel de soporte ofrece el correo oficial como enlace y se cierra con Escape", () => {
   render(<VerifyCodeForm maskedEmail="a***@empresa.mx" />);
   const boton = screen.getByRole("button", { name: "Contactar soporte" });
   expect(boton.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText("l22121300@morelia.tecnm.mx")).toBeNull();
+  expect(screen.queryByRole("link", { name: SOPORTE_CORREO })).toBeNull();
 
   fireEvent.click(boton);
   expect(boton.getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getByText("l22121300@morelia.tecnm.mx")).toBeTruthy();
-  expect(screen.getByText(/aún no está habilitado/)).toBeTruthy();
-  expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+  expect(screen.getByRole("link", { name: SOPORTE_CORREO }).getAttribute("href")).toBe(
+    `mailto:${SOPORTE_CORREO}`,
+  );
+  expect(screen.getByText(/Para consultas sobre tu cuenta/)).toBeTruthy();
 
   boton.focus();
   fireEvent.keyDown(boton, { key: "Escape" });
   expect(boton.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText("l22121300@morelia.tecnm.mx")).toBeNull();
+  expect(screen.queryByRole("link", { name: SOPORTE_CORREO })).toBeNull();
   expect(document.activeElement).toBe(boton);
 });
 
@@ -145,10 +163,13 @@ it("la solicitud envia el correo y continua a la verificacion", async () => {
 
 it("la nueva contraseña exige coincidencia y cumple las reglas del registro", async () => {
   render(<NewPasswordForm />);
+  expect(screen.getByText("Usa al menos 15 caracteres.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Nueva contraseña", { exact: true }), { target: { value: "corta" } });
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), { target: { value: "otra" } });
-  fireEvent.click(screen.getByRole("button", { name: /Guardar contraseña/ }));
-  await screen.findByText("Usa al menos 15 caracteres.");
+  const submitButton = screen.getByRole("button", { name: /Guardar contraseña/ }) as HTMLButtonElement;
+  await waitFor(() => expect(submitButton.disabled).toBe(false));
+  fireEvent.click(submitButton);
+  expect((await screen.findByRole("alert")).textContent).toContain("Usa al menos 15 caracteres.");
   expect(screen.getByText("Las contraseñas no coinciden.")).toBeTruthy();
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
@@ -181,4 +202,36 @@ it("Log-In ofrece el enlace de recuperacion y muestra el aviso tras restablecer"
   expect(screen.queryByText("Contraseña actualizada")).toBeNull();
   rerender(<LoginForm passwordReset />);
   expect(screen.getByText("Contraseña actualizada")).toBeTruthy();
+});
+
+it("al corregir la confirmación el error desaparece sin esperar a que el campo pierda el foco", async () => {
+  render(<NewPasswordForm />);
+  const nueva = screen.getByLabelText("Nueva contraseña", { exact: true });
+  const confirmar = screen.getByLabelText("Confirmar contraseña");
+  fireEvent.change(nueva, { target: { value: "corta" } });
+  fireEvent.change(confirmar, { target: { value: "otra" } });
+  const submitButton = screen.getByRole("button", { name: /Guardar contraseña/ }) as HTMLButtonElement;
+  await waitFor(() => expect(submitButton.disabled).toBe(false));
+  fireEvent.click(submitButton);
+  await screen.findAllByText("Las contraseñas no coinciden.");
+
+  const clave = "Una frase nueva de prueba 1!";
+  // como en el navegador: escribir en un campo y pasar al siguiente dispara blur
+  fireEvent.focus(nueva);
+  fireEvent.change(nueva, { target: { value: clave } });
+  fireEvent.blur(nueva);
+  fireEvent.focus(confirmar);
+  fireEvent.change(confirmar, { target: { value: clave } });
+  // sin blur: si el error siguiera visible, al pulsar Guardar el botón se movería bajo el puntero
+  await waitFor(() => expect(screen.queryByText("Las contraseñas no coinciden.")).toBeNull());
+});
+
+it("el botón de envío no roba el foco al presionarlo, para que validar el campo activo no lo mueva bajo el puntero", () => {
+  render(<NewPasswordForm />);
+  const confirmar = screen.getByLabelText("Confirmar contraseña");
+  confirmar.focus();
+  const guardar = screen.getByRole("button", { name: /Guardar contraseña/ });
+  // fireEvent devuelve false cuando el manejador llamó preventDefault
+  expect(fireEvent.mouseDown(guardar)).toBe(false);
+  expect(document.activeElement).toBe(confirmar);
 });

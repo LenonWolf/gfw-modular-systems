@@ -4,13 +4,20 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import { Button, Input } from "@lenonwolf/scre-design-system";
+import { conservarFocoAlPulsar } from "@/components/ui/submit-button";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import { DEFAULT_MAP_SIZE, type MapSize } from "@/lib/mapas/size";
+import { mapAreaNameFormSchema } from "@/lib/validation/mapas";
 import {
   Stage,
   Layer,
@@ -39,6 +46,7 @@ import {
   FaTrash,
   FaSheetPlastic,
 } from "react-icons/fa6";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ROTATE_HANDLE_OFFSET,
   ROTATION_STEP,
@@ -405,8 +413,9 @@ function DoorGlyph({
   );
 }
 
-export default function Mapa() {
+export default function Mapa({ owner }: { owner: string }) {
 const [Atajosvisible, setAtajosvisible] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   const stageRef = useRef<Konva.Stage>(null);
   const saveRef = useRef<() => void>(() => {});
@@ -419,6 +428,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoDialogRef = useRef<HTMLDialogElement>(null);
   const areaNameInputRef = useRef<HTMLInputElement>(null);
+  const labelInputRef = useRef<HTMLInputElement>(null);
 
   const marqueeStartRef = useRef<Point | null>(null);
   const marqueeRectRef = useRef<GeometryRect | null>(null);
@@ -491,8 +501,16 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   const [selectionRotation, setSelectionRotation] = useState(0);
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
   const [areaShapeId, setAreaShapeId] = useState<number | null>(null);
-  const [areaName, setAreaName] = useState("");
-  const [areaNameError, setAreaNameError] = useState("");
+  const areaNameForm = useForm<z.infer<typeof mapAreaNameFormSchema>>({
+    resolver: zodResolver(mapAreaNameFormSchema),
+    defaultValues: { name: "" },
+    mode: "onBlur",
+    shouldFocusError: true,
+  });
+  const resetAreaNameForm = areaNameForm.reset;
+  const areaNameError = areaNameForm.formState.errors.name;
+  const areaNameField = areaNameForm.register("name");
+  const areaNameErrorId = useId();
   const [areaPanelOpen, setAreaPanelOpen] = useState(false);
   const [labelEditor, setLabelEditor] = useState<{
     shapeId: number;
@@ -501,6 +519,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     width: number;
     value: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (labelEditor) {
+      labelInputRef.current?.focus();
+    }
+  }, [labelEditor]);
 
   useEffect(() => {
     shapesRef.current = shapes;
@@ -624,10 +648,10 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       setLabelEditor(null);
       setInfoDialogOpen(false);
       setAreaShapeId(null);
-      setAreaNameError("");
+      resetAreaNameForm({ name: "" });
       changeTool("select");
     },
-    [applySelection, changeTool]
+    [applySelection, changeTool, resetAreaNameForm]
   );
 
   const undo = useCallback(() => {
@@ -1779,7 +1803,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
   const closeAreaInfo = () => {
     setInfoDialogOpen(false);
-    setAreaNameError("");
+    resetAreaNameForm({ name: "" });
     setAreaShapeId(null);
   };
 
@@ -1836,24 +1860,25 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
     if (!shape) return;
 
     setAreaShapeId(shape.id);
-    setAreaName(shape.name ?? "");
-    setAreaNameError("");
+    resetAreaNameForm({ name: shape.name ?? "" });
     setInfoDialogOpen(true);
   };
 
   const handleAreaNameSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (areaShapeId === null) return;
+    void areaNameForm.handleSubmit(({ name }) => {
+      if (areaShapeId === null) return;
 
-    const result = applyAreaName(areaShapeId, areaName);
-    if (!result.ok) {
-      setAreaNameError(result.error);
-      areaNameInputRef.current?.focus();
-      return;
-    }
+      const result = applyAreaName(areaShapeId, name);
+      if (!result.ok) {
+        areaNameForm.setError("name", { type: "server", message: result.error }, { shouldFocus: true });
+        return;
+      }
 
-    setInfoDialogOpen(false);
-    setAreaShapeId(null);
+      areaNameForm.reset({ name });
+      setInfoDialogOpen(false);
+      setAreaShapeId(null);
+    })(event);
   };
 
   const labelEditDoneRef = useRef(false);
@@ -2260,20 +2285,19 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
   );
 
   const applySize = useCallback(
-    (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
+    (draft: SelectionSizeDraft): boolean => {
       const selected = shapesRef.current.filter((shape) =>
         selectedIdsRef.current.includes(shape.id)
       );
       const result = resizeShapesToSize(
         selected,
-        Number(effectiveSizeDraft.width),
-        Number(effectiveSizeDraft.height),
+        Number(draft.width),
+        Number(draft.height),
         mapRect
       );
       if (!result.ok) {
         setSizeMessage(failure(resizeRejectionMessage(result.reason)));
-        return;
+        return false;
       }
 
       const resizedById = new Map(result.shapes.map((shape) => [shape.id, shape]));
@@ -2286,11 +2310,12 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       setShapes(next);
       setSizeMessage(
         success(
-          `Tamaño aplicado: ${Math.round(Number(effectiveSizeDraft.width))} × ${Math.round(Number(effectiveSizeDraft.height))} px.`
+          `Tamaño aplicado: ${Math.round(Number(draft.width))} × ${Math.round(Number(draft.height))} px.`
         )
       );
+      return true;
     },
-    [cacheBeforeArea, effectiveSizeDraft, mapRect, recordUndo]
+    [cacheBeforeArea, mapRect, recordUndo]
   );
 
   return (
@@ -2305,39 +2330,45 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
       </nav>
       <h1 className="mb-4 mt-16 text-3xl font-medium tracking-tight sm:mt-4 sm:text-4xl">Editor de mapas</h1>
       
-      <MapControls shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} registerSave={registerSave} />
+      <MapControls owner={owner} shapes={shapes} replace={replaceShapes} lock={setCloudBusy} background={setBackgroundSrc} size={mapSize} onSize={setMapSize} registerSave={registerSave} />
 
       <div inert={cloudBusy} aria-busy={cloudBusy} className="flex w-full max-w-full flex-wrap items-start justify-center gap-4 px-4">
 
       {/* Documentación y atajos */}
-      <button
-        onClick={() => setAtajosvisible(!Atajosvisible)}
-        className="fixed right-4 top-4 z-20 inline-flex min-h-11 items-center rounded-lg border border-forest bg-sage px-4 py-2 text-sm font-medium text-deep shadow-md transition-colors hover:bg-mint motion-reduce:transition-none"
-      >
-        
-        <span className="hidden sm:inline">{Atajosvisible ? "Cerrar documentación" : "Documentación y atajos"}</span>
-        <span className="sm:hidden">{Atajosvisible ? "Cerrar atajos" : "Atajos"}</span>
-        
-        <FaSheetPlastic/>
-
-      </button>
+      {/* el contenedor da el fondo sólido: el botón secundario de la biblioteca es transparente */}
+      <span className="fixed right-4 top-4 z-20 rounded-md bg-sage shadow-md">
+        <Button type="button" variant="secondary" aria-expanded={Atajosvisible} onClick={() => setAtajosvisible(!Atajosvisible)}>
+          <span className="hidden sm:inline">{Atajosvisible ? "Cerrar documentación" : "Documentación y atajos"}</span>
+          <span className="sm:hidden">{Atajosvisible ? "Cerrar atajos" : "Atajos"}</span>
+          <FaSheetPlastic aria-hidden="true" />
+        </Button>
+      </span>
       
 
-            {Atajosvisible && (
-        <div className="fixed right-4 top-16 z-10 w-72 max-h-[45vh] overflow-y-auto scrollbar-scre rounded-xl border border-forest bg-sage/95 p-4 text-deep shadow-xl backdrop-blur-md">
-          <h3 className="mb-3 border-b border-forest/30 pb-2 text-base font-bold">
-            Documentación
-          </h3>
+      <AnimatePresence initial={false}>
+        {Atajosvisible && (
+          <motion.div
+            key="atajos-panel"
+            initial={reducedMotion ? false : { opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
+            className="fixed right-4 top-16 z-10 w-72 max-h-[45vh] overflow-y-auto scrollbar-scre rounded-xl border border-forest bg-sage/95 p-4 text-deep shadow-xl backdrop-blur-md"
+          >
+            <h2 className="mb-3 border-b border-forest/30 pb-2 text-base font-bold">
+              Documentación
+            </h2>
 
-          <h4 className="mb-2 text-sm font-semibold">
-            Atajos de teclado
-          </h4>
+            <h3 className="mb-2 text-sm font-semibold">
+              Atajos de teclado
+            </h3>
 
-          <p className="whitespace-pre-line text-sm leading-relaxed text-deep/80">
-            {Atajos}
-          </p>
-        </div>
-)}
+            <p className="whitespace-pre-line text-sm leading-relaxed text-deep/80">
+              {Atajos}
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
         <div className="relative flex max-w-full flex-col overflow-auto">
     
@@ -2888,9 +2919,6 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                 stroke={MAP_PALETTE.forest}
                 strokeWidth={4}
               />
-            </Layer>
-
-            <Layer listening={false}>
               <Group
                 x={Math.max(
                   4,
@@ -2909,7 +2937,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
 
           {labelEditor && (
             <input
-              autoFocus
+              ref={labelInputRef}
               maxLength={AREA_NAME_MAX_LENGTH}
               value={labelEditor.value}
               aria-label="Editar nombre del área"
@@ -2929,7 +2957,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
                   cancelLabelEditor();
                 }
               }}
-              className="absolute z-20 min-h-9 rounded-md border-2 border-forest bg-mint px-2 text-center text-sm font-semibold text-deep shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-deep"
+              className="absolute z-20 min-h-11 rounded-md border-2 border-forest bg-mint px-2 text-center text-sm font-semibold text-deep shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-deep"
               style={{
                 left: labelEditor.left,
                 top: labelEditor.top,
@@ -3003,78 +3031,94 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
           )}
         </div>
 
+        {/* Excepción nativa: herramientas con solo icono, aria-pressed y tamaño compacto en una barra densa */}
         <div className="flex flex-col gap-2">
           <button
+            type="button"
             onClick={() => activateTool("select")}
             className={toolButtonClass(tool === "select")}
+            aria-pressed={tool === "select"}
             title="Select (V) · Seleccionar y mover figuras"
             aria-label="Seleccionar y mover figuras (Select, V)"
             aria-keyshortcuts="V"
           >
-            <FaArrowPointer />
+            <FaArrowPointer aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => activateTool("line")}
             className={toolButtonClass(tool === "line")}
+            aria-pressed={tool === "line"}
             title="Pen (P) · Dibujar línea con dos clics"
             aria-label="Dibujar línea con dos clics (Pen, P)"
             aria-keyshortcuts="P"
           >
-            <FaPen />
+            <FaPen aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => activateTool("square")}
             className={toolButtonClass(tool === "square")}
+            aria-pressed={tool === "square"}
             title="Square (R) · Colocar cuadrado"
             aria-label="Colocar cuadrado (Square, R)"
             aria-keyshortcuts="R"
           >
-            <FaSquare />
+            <FaSquare aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => activateTool("triangle")}
             className={toolButtonClass(tool === "triangle")}
+            aria-pressed={tool === "triangle"}
             title="Triangle (T) · Colocar triángulo"
             aria-label="Colocar triángulo (Triangle, T)"
             aria-keyshortcuts="T"
           >
-            <FaPlay />
+            <FaPlay aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => activateTool("polygon")}
             className={toolButtonClass(tool === "polygon")}
+            aria-pressed={tool === "polygon"}
             title="Polygon (Shift+P) · Dibujar polígono por puntos"
             aria-label="Dibujar polígono por puntos (Polygon, Shift+P)"
             aria-keyshortcuts="Shift+P"
           >
-            <FaDrawPolygon />
+            <FaDrawPolygon aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => activateTool("add-node")}
             className={toolButtonClass(tool === "add-node")}
+            aria-pressed={tool === "add-node"}
             title="Add node (N) · Clic en una arista para insertar un vértice"
             aria-label="Añadir nodo (Add node, N)"
             aria-keyshortcuts="N"
           >
-            <FaPlus />
+            <FaPlus aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => activateTool("door")}
             className={toolButtonClass(tool === "door")}
+            aria-pressed={tool === "door"}
             title="Door (D) · Añadir puertas; Alt+clic sobre una puerta la elimina"
             aria-label="Añadir puertas (Door, D)"
             aria-keyshortcuts="D"
           >
-            <FaDoorOpen />
+            <FaDoorOpen aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={handleUnionSelected}
             disabled={
               selectedShapes.length < 2 ||
@@ -3085,30 +3129,34 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             aria-label="Unir figuras (Union, U)"
             aria-keyshortcuts="U"
           >
-            <FaObjectGroup />
+            <FaObjectGroup aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={openAreaInfo}
             disabled={selectedIds.length !== 1}
             className={`${toolButtonClass(false)} disabled:cursor-not-allowed disabled:opacity-40`}
             title="Editar el nombre del área seleccionada"
             aria-label="Información del área seleccionada"
           >
-            <FaCircleInfo />
+            <FaCircleInfo aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => setAreaPanelOpen(true)}
             className={toolButtonClass(areaPanelOpen)}
+            aria-expanded={areaPanelOpen}
             title="Areas (Ctrl+Shift+A) · Áreas del mapa: descripción e imágenes"
             aria-label="Abrir panel de áreas (Areas, Ctrl+Shift+A)"
             aria-keyshortcuts="Control+Shift+A Meta+Shift+A"
           >
-            <FaList />
+            <FaList aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             onClick={() => toggleSnap()}
             className={toolButtonClass(snapEnabled)}
             title={
@@ -3120,7 +3168,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             aria-keyshortcuts="S"
             aria-pressed={snapEnabled}
           >
-            <FaMagnet />
+            <FaMagnet aria-hidden="true" />
           </button>
 
           <label
@@ -3139,32 +3187,35 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
               onPointerDown={beginColorEdit}
               onChange={(event) => applyColor(event.target.value)}
               onBlur={commitColorEdit}
-              className="h-10 w-16 cursor-pointer rounded border border-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-deep"
+              className="h-11 w-16 cursor-pointer rounded border border-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-deep"
             />
           </label>
 
           <button
+            type="button"
             onClick={handleDeleteSelected}
             disabled={selectedIds.length === 0}
-            className="h-16 w-16 rounded flex items-center justify-center text-2xl font-bold border-2 border-forest bg-transparent text-deep transition-colors enabled:hover:bg-deep enabled:hover:text-mint disabled:border-forest/40 disabled:text-forest/60 disabled:cursor-not-allowed motion-reduce:transition-none"
+            className="h-16 w-16 rounded flex items-center justify-center text-2xl font-bold border-2 border-forest bg-transparent text-deep transition-colors enabled:hover:bg-deep enabled:hover:text-mint disabled:border-forest/40 disabled:text-deep/60 disabled:cursor-not-allowed motion-reduce:transition-none"
             title="Delete (Delete/Backspace) · Borrar figuras seleccionadas"
             aria-label="Borrar figuras seleccionadas (Delete)"
             aria-keyshortcuts="Delete Backspace"
           >
-            <FaTrash />
+            <FaTrash aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <button
+      <Button
+        type="button"
+        variant="secondary"
         onClick={handleExport}
-        className="mt-4 min-h-11 rounded-lg bg-forest px-5 py-2 font-medium text-mint transition-colors hover:bg-deep motion-reduce:transition-none"
+        className="mt-4"
         title="Export PNG (Ctrl+Shift+E) · Guardar PNG"
         aria-label="Guardar PNG (Export PNG, Ctrl+Shift+E)"
         aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
       >
         Guardar PNG
-      </button>
+      </Button>
 
       <dialog
         ref={infoDialogRef}
@@ -3172,7 +3223,7 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
         onClose={closeAreaInfo}
         className="m-auto w-[min(92vw,460px)] rounded-2xl border border-forest bg-sage p-6 text-deep shadow-2xl backdrop:bg-deep/60"
       >
-        <form onSubmit={handleAreaNameSubmit}>
+        <form noValidate onSubmit={handleAreaNameSubmit}>
           <p className="font-mono text-xs uppercase tracking-widest">
             Información del área
           </p>
@@ -3184,46 +3235,42 @@ const [Atajosvisible, setAtajosvisible] = useState(false);
             las imágenes, abre el panel de áreas del editor.
           </p>
 
-          <label className="mt-5 block text-sm font-medium">
-            Nombre del área
-            <input
-              ref={areaNameInputRef}
+          <div className="mt-5">
+            <Input
+              label="Nombre del área"
+              {...areaNameField}
+              ref={(element) => {
+                areaNameField.ref(element);
+                areaNameInputRef.current = element;
+              }}
               type="text"
               required
               maxLength={AREA_NAME_MAX_LENGTH}
-              value={areaName}
               onChange={(event) => {
-                setAreaName(event.target.value);
-                if (areaNameError) setAreaNameError("");
+                areaNameField.onChange(event);
+                if (areaNameError) areaNameForm.clearErrors("name");
               }}
               aria-invalid={Boolean(areaNameError)}
-              aria-describedby={areaNameError ? "area-name-error" : undefined}
-              className={`mt-2 min-h-11 w-full rounded-lg border bg-mint px-3 py-2 text-sm text-deep ${areaNameError ? "border-2 border-error-border" : "border-forest"}`}
+              aria-describedby={areaNameError ? areaNameErrorId : undefined}
+              error={Boolean(areaNameError)}
               placeholder="Ej. Recepción"
             />
-          </label>
+          </div>
 
           {areaNameError && (
-            <p id="area-name-error" role="alert" className="field-error">
+            <p id={areaNameErrorId} role="alert" className="field-error">
               <span aria-hidden="true">!</span>
-              {areaNameError}
+              {areaNameError.message}
             </p>
           )}
 
           <div className="mt-6 flex flex-wrap justify-end gap-3">
-            <button
-              type="button"
-              onClick={closeAreaInfo}
-              className="min-h-11 rounded-lg border border-forest px-4 py-2 text-sm font-medium transition-colors hover:bg-mint motion-reduce:transition-none"
-            >
+            <Button type="button" variant="secondary" onClick={closeAreaInfo}>
               Cancelar
-            </button>
-            <button
-              type="submit"
-              className="min-h-11 rounded-lg bg-forest px-4 py-2 text-sm font-medium text-mint transition-colors hover:bg-deep motion-reduce:transition-none"
-            >
+            </Button>
+            <Button type="submit" onMouseDown={conservarFocoAlPulsar} variant="primary">
               Guardar
-            </button>
+            </Button>
           </div>
         </form>
       </dialog>

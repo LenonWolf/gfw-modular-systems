@@ -15,6 +15,19 @@ describe("registration contract", () => {
     expect(registroSchema.safeParse({ ...payload, rolAdmin: "SUPERADMIN" }).success).toBe(false);
     expect(registroSchema.safeParse({ ...payload, municipioEmp: "01001" }).success).toBe(false);
   });
+  it("does not report a municipality error while the state is empty", () => {
+    const result = registroSchema.safeParse({
+      ...registrationPayload(values),
+      estadoEmp: "",
+      municipioEmp: "",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(
+        result.error.issues.some((issue) => issue.path[0] === "municipioEmp"),
+      ).toBe(false);
+    }
+  });
   it("preserves passwords exactly while rejecting UTF-8 over capacity", () => {
     expect(registroSchema.safeParse({ ...registrationPayload(values), contrasenia: "Aa1!" + "é".repeat(35) }).success).toBe(false);
     expect(registroSchema.safeParse({ ...registrationPayload(values), contrasenia: "Aa1!" + "é".repeat(34) }).success).toBe(true);

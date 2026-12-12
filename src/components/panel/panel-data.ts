@@ -1,9 +1,12 @@
+import type { RolAdministrador } from "@/lib/admin-roles";
+
 export type PanelIdentity = {
   company: string;
   location: string;
   name: string;
   email: string;
   role: string;
+  roleCode: RolAdministrador;
 };
 export type PanelDoor = {
   id: string;
@@ -38,15 +41,18 @@ export type PanelModule = {
 };
 export type PanelEvent = {
   id: string; actor: string;
-  action: "Creación" | "Actualización" | "Consulta" | "Acceso" | "Seguridad" | "Otro";
+  action: "Creación" | "Actualización" | "Eliminación" | "Consulta" | "Acceso" | "Seguridad" | "Otro";
   entity: string; timestamp: string;
 };
+// una página de la bitácora; nextCursor es null al llegar al final del historial
+export type PaginaBitacora = { items: PanelEvent[]; nextCursor: string | null };
 export type PanelAdmin = {
   idAdmin: string;
   nombreAdmin: string;
   correoAdmin: string;
   rolAdmin: "SUPERADMIN" | "ADMIN_EMPRESA" | "OPERADOR";
   esEncargado: boolean;
+  cuentaActivada?: boolean;
   intentosFallidos?: number;
   bloqueadoHasta?: string | Date | null;
 };
@@ -59,6 +65,7 @@ export type PanelResources = {
 export const previewIdentity: PanelIdentity = {
   company: "Organización de ejemplo", location: "Mérida, Yucatán, México",
   name: "Alex Demo", email: "admin@example.com", role: "Administrador de empresa",
+  roleCode: "ADMIN_EMPRESA",
 };
 
 export const demoAdmins: PanelAdmin[] = [
@@ -114,6 +121,14 @@ export function filterModules(modules: PanelModule[], query: string, status: str
 export function filterEvents(events: PanelEvent[], query: string, action: string) {
   return events.filter((item) => item.entity.toLocaleLowerCase("es-MX").includes(query.trim().toLocaleLowerCase("es-MX")) && (action === "Todas" || item.action === action));
 }
-export function eventDate(timestamp: string) {
-  return new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(timestamp)) + " UTC";
+export function eventDate(timestamp: string, timeZone = "UTC") {
+  const fecha = new Date(timestamp);
+  const texto = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone }).format(fecha);
+  return `${texto} ${zonaCorta(fecha, timeZone)}`;
+}
+
+// "UTC", "GMT-6", etc. (dateStyle no se puede combinar con timeZoneName)
+export function zonaCorta(fecha: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("es-MX", { timeZone, timeZoneName: "short" })
+    .formatToParts(fecha).find((p) => p.type === "timeZoneName")?.value ?? timeZone;
 }

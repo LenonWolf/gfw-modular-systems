@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { renderWithQueryClient as render } from "./query-test-utils";
 import Link from "next/link";
 import { CompanyLogo } from "@/components/onboarding/session-actions";
 import { CompanyPanel } from "@/components/panel/company-panel";
@@ -19,7 +20,7 @@ it("handles entirely empty resources without inventing indicators or events", ()
   expect(screen.getByText("No hay actividad para esta consulta.")).toBeTruthy();
 });
 
-const realIdentity = { company: "Empresa real", location: "Mérida, Yucatán", name: "Cuenta real", email: "real@example.com", role: "Administrador de empresa" };
+const realIdentity = { company: "Empresa real", location: "Mérida, Yucatán", name: "Cuenta real", email: "real@example.com", role: "Administrador de empresa", roleCode: "ADMIN_EMPRESA" as const };
 function realPanel(resources: PanelResources) {
   return render(<CompanyPanel identity={realIdentity} resources={resources} sessionAction={<button type="button">Cerrar sesión</button>} companyLogo={<span>ER</span>} />);
 }
@@ -35,7 +36,8 @@ it("el panel real no muestra textos ni datos de ejemplo", () => {
 
 it("el panel real indica que módulos y bitácora aún no están disponibles", () => {
   realPanel({ maps: [], areas: [], modules: null, events: null });
-  expect(screen.getByRole("button", { name: "Explorar módulos: aún no disponible" })).toBeTruthy();
+  const unavailableModules = screen.getByRole("button", { name: "Explorar módulos: aún no disponible" });
+  expect(unavailableModules.querySelector("svg")).toBeNull();
   expect(screen.getByText(/Todavía no hay mapas guardados\./)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Crear tu primer mapa" }).getAttribute("href")).toBe("/mapa");
   fireEvent.click(screen.getAllByRole("button", { name: /Módulos informativos/ })[0]);
@@ -115,6 +117,28 @@ it("muestra los mapas guardados en solo lectura, sus áreas reales y las puertas
   expect(screen.getByText("Esta área no tiene módulos vinculados.")).toBeTruthy();
 });
 
+it("permite cambiar el mapa desde el Dropdown con el teclado", () => {
+  const firstMap = demoResources.maps[0];
+  const secondMap = { ...firstMap, id: "second-map", name: "Segundo mapa" };
+  render(
+    <CompanyPanel
+      identity={previewIdentity}
+      resources={{ ...demoResources, maps: [firstMap, secondMap] }}
+      sessionAction={<span>Salir</span>}
+      companyLogo={<span>Logo</span>}
+      initialMapId={firstMap.id}
+    />,
+  );
+
+  const mapDropdown = screen.getByRole("combobox", { name: "Mapa guardado" });
+  fireEvent.keyDown(mapDropdown, { key: "ArrowDown" });
+  fireEvent.keyDown(mapDropdown, { key: "ArrowDown" });
+  fireEvent.keyDown(mapDropdown, { key: "Enter" });
+
+  expect(mapDropdown.textContent).toContain("Segundo mapa");
+  expect(screen.getByRole("region", { name: "Segundo mapa" })).toBeTruthy();
+});
+
 it("lista todas las áreas con descripciones completas y enlaces al área exacta", () => {
   const description = "Descripción extensa del área J. ".repeat(30);
   render(<CompanyPanel identity={previewIdentity} resources={{ ...demoResources,
@@ -141,7 +165,7 @@ it("la demostración muestra todas las áreas pero no ofrece edición de datos d
   expect(screen.getByText("Área de coordinación y gestión interna del recinto.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Editar información/ })).toBeNull();
   expect(
-    screen.getByRole("img", { name: /Plano esquemático/ }).querySelector('[data-compass="rose"]')
+    screen.getByRole("group", { name: /Plano esquemático/ }).querySelector('[data-compass="rose"]')
   ).toBeTruthy();
 });
 

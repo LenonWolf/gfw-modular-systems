@@ -203,11 +203,26 @@ export function updateAreaShape(
   });
 }
 
-export function createAreaId() {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
+let areaFallbackCounter = 0;
+
+const randomId = () => {
+  const webCrypto = globalThis.crypto;
+  if (webCrypto) {
+    if (typeof webCrypto.randomUUID === "function") {
+      return webCrypto.randomUUID();
+    }
+    if (typeof webCrypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      webCrypto.getRandomValues(buf);
+      return `area-${Date.now()}-${buf[0]}`;
+    }
   }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  areaFallbackCounter += 1;
+  return `area-${Date.now()}-${areaFallbackCounter}`;
+};
+
+export function createAreaId() {
+  return randomId();
 }
 
 export function createAreaRecord({

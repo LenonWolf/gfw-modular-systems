@@ -13,7 +13,7 @@ export function ipDe(req: Request): string {
 // cuenta una peticion en la ventana de la hora actual y dice si todavia esta dentro del limite
 // la IP solo se guarda como HMAC, nunca en claro
 export async function dentroDelLimite(
-  accion: "solicitar" | "verificar",
+  accion: "solicitar" | "verificar" | "activar",
   ip: string,
   maximo: number,
 ): Promise<boolean> {

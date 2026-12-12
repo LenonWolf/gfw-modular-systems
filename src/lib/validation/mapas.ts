@@ -1,5 +1,57 @@
 import { z } from "zod";
 import { DEFAULT_MAP_SIZE, MAP_SIZE_MAX, MAP_SIZE_MIN } from "@/lib/mapas/size";
+import { MIN_RESIZE_SIZE } from "@/lib/mapas/resize";
+
+const areaNameInputSchema = z.string()
+  .trim()
+  .min(1, "Escribe un nombre para el área. Por ejemplo, el nombre con el que la identifican tus visitantes.")
+  .max(100, "El nombre del área no puede superar los 100 caracteres.");
+
+export const areaInfoFormSchema = z.object({
+  name: areaNameInputSchema,
+  description: z.string().max(2000, "La descripción no puede superar los 2000 caracteres."),
+  imageDataUrl: z.string().nullable(),
+}).strict();
+
+export const mapAreaNameFormSchema = z.object({
+  name: areaNameInputSchema,
+}).strict();
+
+const selectionDimensionSchema = (label: string) => z.string()
+  .trim()
+  .min(1, `Escribe el ${label} de la selección.`)
+  .regex(/^\d+$/, `El ${label} debe ser un número entero.`)
+  .refine(
+    (value) => Number.isSafeInteger(Number(value)) && Number(value) >= MIN_RESIZE_SIZE,
+    `El ${label} debe ser de al menos ${MIN_RESIZE_SIZE} px.`,
+  );
+
+export const selectionSizeSchema = z.object({
+  width: selectionDimensionSchema("ancho"),
+  height: selectionDimensionSchema("alto"),
+}).strict();
+
+// misma regla para el formulario del editor y para la API (mapaSchema)
+const mapNombreSchema = z.string()
+  .trim()
+  .min(1, "Escribe un nombre para el mapa.")
+  .max(100, "El nombre del mapa no puede superar los 100 caracteres.");
+
+export const mapNameFormSchema = z.object({ nombre: mapNombreSchema }).strict();
+
+const mapDimensionSchema = (label: string) => z.string()
+  .trim()
+  .min(1, `Escribe el ${label} del mapa.`)
+  .regex(/^\d+$/, `El ${label} debe ser un número entero.`)
+  .refine(
+    (value) => Number(value) >= MAP_SIZE_MIN && Number(value) <= MAP_SIZE_MAX,
+    `El ${label} debe estar entre ${MAP_SIZE_MIN} y ${MAP_SIZE_MAX} px.`,
+  );
+
+export const mapCustomSizeSchema = z.object({
+  width: mapDimensionSchema("ancho"),
+  height: mapDimensionSchema("alto"),
+}).strict();
 
 // Rutas relativas de almacenamiento; las imágenes se cargan por separado.
 const imagen = z.string().max(512).regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)+$/).refine((v) => !v.split("/").includes("..")).nullable().default(null);
@@ -57,7 +109,7 @@ const figura = z.object({
   });
 });
 export const mapaSchema = z.object({
-  nombre: z.string().trim().min(1).max(100), imagenMapa: imagen,
+  nombre: mapNombreSchema, imagenMapa: imagen,
   ancho: z.number().int().min(MAP_SIZE_MIN).max(MAP_SIZE_MAX).default(DEFAULT_MAP_SIZE.width),
   alto: z.number().int().min(MAP_SIZE_MIN).max(MAP_SIZE_MAX).default(DEFAULT_MAP_SIZE.height),
   figuras: z.array(figura).max(500),

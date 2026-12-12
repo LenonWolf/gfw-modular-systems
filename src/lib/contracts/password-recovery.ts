@@ -13,6 +13,22 @@ export const solicitarRecuperacionSchema = z.strictObject({
   correoAdmin: emailSchema.optional(),
 });
 
+export const solicitarCorreoRecuperacionSchema = z.strictObject({
+  correoAdmin: z.string().transform((value, ctx) => {
+    const result = emailSchema.safeParse(value);
+    if (!result.success) {
+      ctx.addIssue({
+        code: "custom",
+        message: value.trim()
+          ? "Revisa tu correo. Por ejemplo: nombre@empresa.com."
+          : "Ingresa el correo de tu cuenta.",
+      });
+      return z.NEVER;
+    }
+    return result.data;
+  }),
+});
+
 export const codigoSchema = z.strictObject({
   codigo: z.string().regex(/^\d{6}$/, "Escribe los 6 dígitos del código."),
 });

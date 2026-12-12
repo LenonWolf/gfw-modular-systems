@@ -2,6 +2,7 @@
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient } from "./query-test-utils";
 
 const mocks = vi.hoisted(() => ({
   signIn: vi.fn(),
@@ -139,7 +140,7 @@ describe("Sistema de notificaciones Toast", () => {
   });
 
   it("encola el toast 'Inicio de sesión exitoso' al iniciar sesión y lo muestra al navegar a /panel", async () => {
-    const { rerender } = render(
+    const { rerender } = renderWithQueryClient(
       <>
         <LoginForm />
         <ToastViewport />
@@ -157,6 +158,8 @@ describe("Sistema de notificaciones Toast", () => {
     await waitFor(() => {
       expect(mocks.replace).toHaveBeenCalledWith("/panel");
     });
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
 
     // Simulamos el cambio de ruta a /panel tras router.replace("/panel")
     mocks.pathname = "/panel";
@@ -168,7 +171,7 @@ describe("Sistema de notificaciones Toast", () => {
   });
 
   it("dispara el toast 'Cuenta creada exitosamente' al completar el registro de empresa y cuenta", async () => {
-    render(
+    renderWithQueryClient(
       <>
         <RegistrationForm />
         <ToastViewport />
@@ -187,6 +190,7 @@ describe("Sistema de notificaciones Toast", () => {
     change("Estado", "16");
     change("Municipio o alcaldía", "16053");
     fireEvent.click(screen.getByRole("button", { name: /Continuar/ }));
+    await screen.findByLabelText("Nombre completo");
 
     change("Nombre completo", "Admin Toast");
     change("Correo del administrador", "admin@empresatoast.com");

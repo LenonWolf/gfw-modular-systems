@@ -4,12 +4,13 @@
 export type MessageTone = "error" | "success" | "progress";
 export type MessageAction = "retry" | "login";
 export type UserMessage = { tone: MessageTone; text: string; action?: MessageAction };
-export type MessageContext = "map-save" | "map-load" | "map-list" | "map-image" | "area-image" | "area-load" | "area-save" | "logo" | "session";
+export type MessageContext = "map-save" | "map-load" | "map-list" | "map-image" | "map-delete" | "area-image" | "area-load" | "area-save" | "logo" | "session";
 
 const prefixes: Record<MessageContext, string> = {
   "map-save": "No se pudo guardar el mapa.",
   "map-load": "No se pudo abrir el mapa.",
   "map-list": "No se pudo cargar la lista de mapas guardados.",
+  "map-delete": "No se pudo eliminar el mapa.",
   "map-image": "No se pudo subir la imagen de fondo.",
   "area-image": "No se pudo preparar la imagen del área.",
   "area-load": "No se pudo cargar la información del área.",
@@ -19,7 +20,7 @@ const prefixes: Record<MessageContext, string> = {
 };
 
 const imageContexts: MessageContext[] = ["map-image", "area-image", "logo"];
-const mapContexts: MessageContext[] = ["map-save", "map-load", "map-list", "map-image", "area-load", "area-save"];
+const mapContexts: MessageContext[] = ["map-save", "map-load", "map-list", "map-image", "map-delete", "area-load", "area-save"];
 
 export const progress = (text: string): UserMessage => ({ tone: "progress", text });
 export const success = (text: string): UserMessage => ({ tone: "success", text });
@@ -47,6 +48,8 @@ function fromStatus(status: number, context: MessageContext): UserMessage {
     case 404:
       if (context === "area-load" || context === "area-save")
         return failure("Esta área ya no existe o fue eliminada del mapa. Vuelve al panel y elige otra.");
+      if (context === "map-delete")
+        return failure("Ese mapa ya no existe o ya fue eliminado. Actualiza la lista de mapas guardados.");
       return context === "map-load"
         ? failure("Ese mapa ya no existe o fue eliminado. Elige otro de la lista de mapas guardados.")
         : failure(`${prefix} No encontramos el recurso solicitado. Recarga la página e inténtalo de nuevo.`);

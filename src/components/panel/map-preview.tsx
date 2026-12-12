@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { memo, type KeyboardEvent } from "react";
 import { CompassRoseGlyph } from "@/components/map/compass-rose";
 import { doorArcPath, getDoorVisual } from "@/lib/mapas/doors";
 import { getLabelLayout } from "@/lib/mapas/labels";
@@ -308,7 +308,8 @@ function demoMap(
       <svg
         viewBox={`0 0 ${DEMO_WIDTH} ${DEMO_HEIGHT}`}
         className="block w-full"
-        role="img"
+        // con áreas seleccionables, "img" volvería presentacionales a sus botones (axe nested-interactive)
+        role={onSelect ? "group" : "img"}
         aria-label={`Plano esquemático de ${map.name}. Consulta las áreas en la lista de información.`}
       >
         <defs>
@@ -410,7 +411,8 @@ function demoMap(
   );
 }
 
-export function MapPreview({
+// memo: la tarjeta del mapa (SVG con todas las figuras) solo se vuelve a dibujar si cambian sus datos o la selección
+export const MapPreview = memo(function MapPreview({
   map,
   areas,
   selected,
@@ -435,4 +437,4 @@ export function MapPreview({
         : demoMap(map, areas, selected, onSelect)}
     </figure>
   );
-}
+});

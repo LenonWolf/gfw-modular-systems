@@ -1,5 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { PwaRegister } from "@/components/providers/pwa-register";
+import { QueryProvider } from "@/components/providers/query-provider";
 import { ToastViewport } from "@/components/ui/toast";
 import "./globals.css";
 
@@ -20,6 +22,15 @@ export const metadata: Metadata = {
   },
   description:
     "Una plataforma modular con perspectiva geográfica y seguridad por diseño para tu organización.",
+  appleWebApp: {
+    capable: true,
+    title: "GFW SCRE",
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#113323",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -32,7 +43,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <a href="#main-content" className="skip-link">
           Saltar al contenido
         </a>
-        {children}
+        <PwaRegister />
+        <QueryProvider>{children}</QueryProvider>
         <ToastViewport />
       </body>
     </html>
