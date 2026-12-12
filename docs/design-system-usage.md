@@ -6,7 +6,7 @@ La aplicación compone sus controles con `@lenonwolf/scre-design-system` (instal
 
 | Vista | Archivo | Componentes |
 | --- | --- | --- |
-| Inicio de sesión y registro | `src/components/onboarding/forms.tsx` | `Button`, `Input`, `Alert` |
+| Inicio de sesión y registro | `src/components/onboarding/login-form.tsx`, `registration-form.tsx`, `registration-steps.tsx`, `onboarding-field.tsx` | `Button`, `Input`, `Alert` |
 | Activación de cuenta | `src/components/auth/activar-cuenta-form.tsx` | `Button` |
 | Recuperación de contraseña | `src/components/password-recovery/*.tsx` | `Button`, `Card` (verificación del código) |
 | Aviso de sesión por expirar | `src/components/auth/session-timeout-guard.tsx` | `Button`, `Input` (el diálogo es nativo, ver excepciones) |
@@ -41,7 +41,7 @@ La columna «Botones» es el número de `<button>` nativos del archivo. `tests/u
 | `src/components/panel/sections/overview-section.tsx` | Tarjetas de resumen (mapas, áreas, módulos) | 1 | Tarjeta que navega a una sección, con etiqueta, número e icono. |
 | `src/components/panel/sections/modules-section.tsx` | Tarjetas de módulos | 1 | Tarjeta seleccionable con `aria-pressed` y contenido compuesto. |
 | `src/components/panel/panel-areas.tsx` | Encabezado desplegable de cada área | 1 | Botón que ocupa todo el `h3` con `aria-pressed`/`aria-expanded`. |
-| `src/components/onboarding/forms.tsx` | Mostrar u ocultar contraseña | 1 | Interruptor con solo icono y `aria-pressed`, dentro del campo. |
+| `src/components/onboarding/onboarding-field.tsx` | Mostrar u ocultar contraseña | 1 | Interruptor con solo icono y `aria-pressed`, dentro del campo. |
 | `src/components/ui/toast.tsx` | Cerrar notificación | 1 | Cerrar con solo icono (`aria-label`, icono con `aria-hidden`). |
 | `src/components/map/area-panel.tsx` | Cerrar panel de áreas | 1 | Cerrar con solo icono (`aria-label`, icono con `aria-hidden`). |
 <!-- tabla-excepciones:fin -->
@@ -57,7 +57,7 @@ Otros elementos nativos que no son `<button>`:
 | Editor de mapas | `<input>` de archivo y de color, `<select>` de tamaño | La biblioteca no tiene selector de archivo ni de color; su `Dropdown` no admite `optgroup` (tamaños por grupo). |
 | `src/components/map/map-controls.tsx` | `<select>` de mapas guardados | Pendiente de migrar a `Dropdown` (mejora futura). |
 | `src/components/map/mapa.tsx` | `<input>` para renombrar un área sobre el lienzo | Se posiciona en coordenadas del lienzo y se ajusta al ancho de la etiqueta; el `Input` de la biblioteca ocupa su propio bloque con etiqueta. |
-| `src/components/onboarding/forms.tsx`, `area-info-client.tsx` | `<input type="file">` del logo y de la imagen del área | Sin equivalente en la biblioteca. |
+| `src/components/onboarding/registration-steps.tsx`, `area-info-client.tsx` | `<input type="file">` del logo y de la imagen del área | Sin equivalente en la biblioteca. |
 | `src/components/password-recovery/verify-code-form.tsx` | Campo del código (`input-otp`) | Un dígito por casilla; la biblioteca no tiene un campo de código. |
 
 ## Limitaciones de la biblioteca (mejoras futuras)
