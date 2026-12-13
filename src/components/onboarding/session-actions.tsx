@@ -1,15 +1,21 @@
 "use client";
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { signOut } from "next-auth/react";
 import Image from "next/image";
 import { Button, colors } from "@lenonwolf/scre-design-system";
 export function LogoutButton({ inverse = false }: { inverse?: boolean }) {
-  const [pending, setPending] = useState(false), [error, setError] = useState("");
-  async function logout() {
+  // cerrar sesión es una escritura más: pendiente y error salen de la mutación
+  const logoutMutation = useMutation({
+    mutationFn: () => signOut({ redirect: false }),
+    onSuccess: () => window.location.replace("/iniciar-sesion"),
+  });
+  // tras el éxito sigue "pendiente" hasta que el navegador cambia de página
+  const pending = logoutMutation.isPending || logoutMutation.isSuccess;
+  const error = logoutMutation.isError ? "No se pudo cerrar la sesión. Inténtalo de nuevo." : "";
+  function logout() {
     if (pending) return;
-    setPending(true); setError("");
-    try { await signOut({ redirect: false }); window.location.replace("/iniciar-sesion"); }
-    catch { setPending(false); setError("No se pudo cerrar la sesión. Inténtalo de nuevo."); }
+    logoutMutation.mutate();
   }
   // sobre la barra oscura del panel se usa la variante primaria (texto #A4F4CF sobre #315C48, 5.96:1)
   // con borde menta para que el botón se distinga del fondo #113323
