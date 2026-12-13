@@ -3,8 +3,6 @@
 import {
     Fragment,
     useEffect,
-    useRef,
-    useState,
     type Dispatch,
     type RefObject,
 } from "react";
@@ -16,26 +14,27 @@ import {
     Rect,
     Shape as KonvaShape,
     Stage,
-    Text,
 } from "react-konva";
 import type Konva from "konva";
-import { AREA_NAME_MAX_LENGTH } from "@/lib/mapas/area-storage";
-import { getGridLines, type Rect as GeometryRect } from "@/lib/mapas/geometry";
-import { getLabelLayout } from "@/lib/mapas/labels";
+import type { Rect as GeometryRect } from "@/lib/mapas/geometry";
 import {
     COMPASS_STYLE,
-    LABEL_STYLE,
     MAP_PALETTE,
 } from "@/lib/mapas/map-visual-style";
 import { getShapeColor } from "@/lib/mapas/shape-color";
 import type { Shape } from "@/lib/mapas/types";
-import { CompassRoseKonva, DoorGlyph } from "./konva-glyphs";
+import { CompassRoseKonva } from "./konva-glyphs";
+import { LabelEditorInput } from "./label-editor-input";
 import type { SelectionMetrics } from "./map-editor-helpers";
 import type { MapEditorAction, MapEditorState } from "./map-editor-reducer";
+import { ShapeDoors } from "./map-stage-doors";
+import { drawMapGrid } from "./map-stage-grid";
 import { MapStageHandles } from "./map-stage-handles";
+import { ShapeLabels } from "./map-stage-labels";
 import type { RightPanOrigin } from "./use-map-shortcuts";
 import type { useShapeTransforms } from "./use-shape-transforms";
 import type { useStageInteractions } from "./use-stage-interactions";
+import { useHtmlImage } from "./use-html-image";
 
 type MapStageProps = {
     stageRef: RefObject<Konva.Stage | null>;
@@ -80,27 +79,7 @@ export function MapStage({
         labelEditor,
     } = state;
 
-    const [backgroundImage, setBackgroundImage] = useState<HTMLImageElement | null>(
-        null,
-    );
-    const labelInputRef = useRef<HTMLInputElement>(null);
-    const editingLabelShapeId = labelEditor?.shapeId ?? null;
-
-    useEffect(() => {
-        if (!backgroundSrc) return;
-        let active = true;
-        const image = new window.Image();
-        image.onload = () => {
-        if (active) setBackgroundImage(image);
-        };
-        image.onerror = () => {
-        if (active) setBackgroundImage(null);
-        };
-        image.src = backgroundSrc;
-        return () => {
-        active = false;
-        };
-    }, [backgroundSrc]);
+    const backgroundImage = useHtmlImage(backgroundSrc);
 
     useEffect(() => {
         const stage = stageRef.current;
@@ -109,12 +88,6 @@ export function MapStage({
         stage.position({ x: 0, y: 0 });
         stage.batchDraw();
     }, [mapSize.height, mapSize.width, stageRef]);
-
-    useEffect(() => {
-        if (editingLabelShapeId !== null) {
-        labelInputRef.current?.focus();
-        }
-    }, [editingLabelShapeId]);
 
     return (
         <>
@@ -158,36 +131,7 @@ export function MapStage({
             </Layer>
 
             <Layer ref={gridLayerRef} listening={false} visible={snapEnabled}>
-            <KonvaShape
-                sceneFunc={(context, shape) => {
-                const stage = shape.getStage();
-                if (!stage) return;
-
-                const scale = stage.scaleX();
-                const lines = getGridLines({
-                    x: stage.x(),
-                    y: stage.y(),
-                    scale,
-                    width: stage.width(),
-                    height: stage.height(),
-                });
-
-                context.save();
-                context.beginPath();
-                for (const x of lines.vertical) {
-                    context.moveTo(x, lines.top);
-                    context.lineTo(x, lines.bottom);
-                }
-                for (const y of lines.horizontal) {
-                    context.moveTo(lines.left, y);
-                    context.lineTo(lines.right, y);
-                }
-                context.setAttr("strokeStyle", "rgba(104, 143, 125, 0.35)");
-                context.setAttr("lineWidth", 1 / scale);
-                context.stroke();
-                context.restore();
-                }}
-            />
+            <KonvaShape sceneFunc={drawMapGrid} />
             </Layer>
 
             <Layer>
@@ -247,67 +191,18 @@ export function MapStage({
                     onDragMove={(e) => transforms.handleShapeDragMove(shape.id, e)}
                     onDragEnd={transforms.handleShapeDragEnd}
                     />
-                    {shape.doors?.map((door) => {
-                    const doorKey = `${shape.id}-${door.id}`;
-                    return (
-                        <Group
-                        key={doorKey}
-                        listening={(tool === "select" || tool === "door") && !panMode}
-                        onMouseDown={(event) => {
-                            if (event.evt.button !== 0 || panModeRef.current) return;
-                            if (event.evt.altKey) {
-                            event.cancelBubble = true;
-                            event.evt.preventDefault();
-                            interactions.removeDoor(shape.id, door.id);
-                            return;
-                            }
-                            if (tool === "door") return;
-                            event.cancelBubble = true;
-                            onSelectShape([shape.id]);
-                        }}
-                        onMouseEnter={(event) => {
-                            if (panModeRef.current || rightPanRef.current) return;
-                            dispatch({ type: "setHoveredDoorKey", key: doorKey });
-                            const container = event.target.getStage()?.container();
-                            if (container) {
-                            container.style.cursor = event.evt.altKey
-                                ? "not-allowed"
-                                : "pointer";
-                            }
-                        }}
-                        onMouseLeave={(event) => {
-                            if (rightPanRef.current) return;
-                            dispatch({ type: "setHoveredDoorKey", key: null });
-                            const container = event.target.getStage()?.container();
-                            if (container) {
-                            container.style.cursor = panModeRef.current
-                                ? "grab"
-                                : "default";
-                            }
-                        }}
-                        onDblClick={(event) => {
-                            event.cancelBubble = true;
-                            interactions.toggleDoorSwing(shape.id, door.id);
-                        }}
-                        onDblTap={(event) => {
-                            event.cancelBubble = true;
-                            interactions.toggleDoorSwing(shape.id, door.id);
-                        }}
-                        onContextMenu={(event) => {
-                            event.evt.preventDefault();
-                            event.cancelBubble = true;
-                            if (rightPanMovedRef.current) return;
-                            interactions.removeDoor(shape.id, door.id);
-                        }}
-                        >
-                        <DoorGlyph
-                            points={shape.points}
-                            door={door}
-                            emphasized={hoveredDoorKey === doorKey}
-                        />
-                        </Group>
-                    );
-                    })}
+                    <ShapeDoors
+                        shape={shape}
+                        tool={tool}
+                        panMode={panMode}
+                        hoveredDoorKey={hoveredDoorKey}
+                        panModeRef={panModeRef}
+                        rightPanRef={rightPanRef}
+                        rightPanMovedRef={rightPanMovedRef}
+                        dispatch={dispatch}
+                        onSelectShape={onSelectShape}
+                        interactions={interactions}
+                    />
                 </Fragment>
                 );
             })}
@@ -323,69 +218,15 @@ export function MapStage({
             </Layer>
 
             <Layer listening={tool === "select" && !panMode}>
-            {shapes.map((shape) => {
-                if (!shape.name || labelEditor?.shapeId === shape.id) return null;
-                const layout = getLabelLayout(shape, mapRect);
-                if (!layout.visible || !layout.text) return null;
-
-                return (
-                <Group
-                    key={`label-${shape.id}`}
-                    x={layout.x}
-                    y={layout.y}
-                    onMouseDown={(event) => {
-                    if (event.evt.button !== 0 || panModeRef.current) return;
-                    event.cancelBubble = true;
-                    onSelectShape([shape.id]);
-                    }}
-                    onMouseEnter={(event) => {
-                    if (panModeRef.current || rightPanRef.current) return;
-                    const container = event.target.getStage()?.container();
-                    if (container) container.style.cursor = "text";
-                    }}
-                    onMouseLeave={(event) => {
-                    if (rightPanRef.current) return;
-                    const container = event.target.getStage()?.container();
-                    if (container) {
-                        container.style.cursor = panModeRef.current
-                        ? "grab"
-                        : "default";
-                    }
-                    }}
-                    onDblClick={(event) => {
-                    event.cancelBubble = true;
-                    interactions.startLabelEditor(shape, event);
-                    }}
-                    onDblTap={(event) => {
-                    event.cancelBubble = true;
-                    interactions.startLabelEditor(shape, event);
-                    }}
-                >
-                    <Rect
-                    width={layout.width}
-                    height={layout.height}
-                    fill={LABEL_STYLE.fill}
-                    stroke={LABEL_STYLE.stroke}
-                    strokeWidth={LABEL_STYLE.strokeWidth}
-                    cornerRadius={LABEL_STYLE.radius}
-                    />
-                    <Text
-                    width={layout.width}
-                    height={layout.height}
-                    text={layout.text}
-                    fontSize={layout.fontSize}
-                    fontStyle="bold"
-                    fill={LABEL_STYLE.text}
-                    align="center"
-                    verticalAlign="middle"
-                    padding={0}
-                    wrap={layout.maxLines > 1 ? "word" : "none"}
-                    lineHeight={LABEL_STYLE.lineHeight}
-                    listening={false}
-                    />
-                </Group>
-                );
-            })}
+            <ShapeLabels
+                shapes={shapes}
+                mapRect={mapRect}
+                labelEditor={labelEditor}
+                panModeRef={panModeRef}
+                rightPanRef={rightPanRef}
+                onSelectShape={onSelectShape}
+                interactions={interactions}
+            />
             </Layer>
 
             <Layer listening={false}>
@@ -408,34 +249,10 @@ export function MapStage({
         </Stage>
 
         {labelEditor && (
-            <input
-            ref={labelInputRef}
-            maxLength={AREA_NAME_MAX_LENGTH}
-            value={labelEditor.value}
-            aria-label="Editar nombre del área"
-            onChange={(event) =>
-                dispatch({
-                type: "updateLabelEditorValue",
-                value: event.target.value,
-                })
-            }
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={interactions.commitLabelEditor}
-            onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                event.preventDefault();
-                interactions.commitLabelEditor();
-                } else if (event.key === "Escape") {
-                event.preventDefault();
-                interactions.cancelLabelEditor();
-                }
-            }}
-            className="absolute z-20 min-h-11 rounded-md border-2 border-forest bg-mint px-2 text-center text-sm font-semibold text-deep shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-deep"
-            style={{
-                left: labelEditor.left,
-                top: labelEditor.top,
-                width: labelEditor.width,
-            }}
+            <LabelEditorInput
+            labelEditor={labelEditor}
+            dispatch={dispatch}
+            interactions={interactions}
             />
         )}
         </>

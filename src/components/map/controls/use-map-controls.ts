@@ -1,33 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, type FormEvent } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import type { z } from "zod";
 import {
     DEFAULT_MAP_SIZE,
-    MAP_SIZE_MAX,
-    MAP_SIZE_MIN,
-    MAP_SIZE_PRESETS,
     findMapSizePreset,
-    isValidMapSize,
     normalizeMapSize,
     type MapSize,
 } from "@/lib/mapas/size";
-import { cacheWorkspace, cachedWorkspace, type Workspace } from "@/lib/mapas/cloud";
+import { cacheWorkspace, type Workspace } from "@/lib/mapas/cloud";
 import { esSesionExpirada } from "@/lib/client/http";
-import { useMapList, useMapMutations } from "@/hooks/use-map-mutations";
-import { pointsWithinRect } from "@/lib/mapas/geometry";
-import { failure, messageFor, progress, success } from "@/lib/client/user-messages";
+import { useMapMutations } from "@/hooks/use-map-mutations";
+import { messageFor, progress, success } from "@/lib/client/user-messages";
 import type { Shape } from "@/lib/mapas/types";
-import { mapCustomSizeSchema, mapNameFormSchema } from "@/lib/validation/mapas";
+import { mapNameFormSchema } from "@/lib/validation/mapas";
 import {
     OPERACIONES,
     createInitialMapControlsState,
     mapControlsReducer,
     type ConfirmAction,
 } from "./map-controls-reducer";
-import { sizeValues, type SizeFormInput, type SizeFormOutput } from "./map-size-controls";
+import { sizeValues } from "./map-size-controls";
+import { useMapSize } from "./use-map-size";
+import { useWorkspaceDraft } from "./use-workspace-draft";
+import { useSavedMaps } from "./use-saved-maps";
 
 type NameFormInput = z.input<typeof mapNameFormSchema>;
 type NameFormOutput = z.output<typeof mapNameFormSchema>;
@@ -63,33 +61,23 @@ export function useMapControls({
 
     const dirty = useRef(false);
     const lastShapes = useRef(shapes);
-    const mounted = useRef(false);
-    const initRun = useRef(0);
-    const presetId = findMapSizePreset(size.width, size.height)?.id;
 
     const nameForm = useForm<NameFormInput, unknown, NameFormOutput>({
         resolver: zodResolver(mapNameFormSchema),
         defaultValues: { nombre: "" },
         mode: "onBlur",
     });
-    const sizeForm = useForm<SizeFormInput, unknown, SizeFormOutput>({
-        resolver: zodResolver(mapCustomSizeSchema),
-        defaultValues: sizeValues(size),
-        mode: "onSubmit",
-    });
     const { reset: resetName, handleSubmit: handleNameSubmit } = nameForm;
-    const { reset: resetSize } = sizeForm;
+    const { sizeForm, resetSize, presetId, changePreset, handleSubmitCustomSize } = useMapSize({
+        size,
+        shapes,
+        workspace,
+        dispatch,
+        onSize,
+        dirtyRef: dirty,
+    });
 
-    const mapsQuery = useMapList(owner);
-    const maps = mapsQuery.data?.pages.flat() ?? [];
-    const listNeedsLogin = mapsQuery.isError && esSesionExpirada(mapsQuery.error);
-    const listErrorMessage = mapsQuery.isError
-        ? failure(
-            listNeedsLogin
-            ? "Tu sesión expiró. Inicia sesión de nuevo para cargar o guardar mapas."
-            : "No se pudo cargar la lista de mapas guardados. Puedes seguir editando y guardar el mapa; recarga la página para ver la lista.",
-        )
-        : null;
+    const savedMaps = useSavedMaps(owner);
 
     const apply = useCallback(
         (next: Workspace) => {
@@ -183,123 +171,17 @@ export function useMapControls({
         lock(loading || busy);
     }, [lock, loading, busy]);
 
-    const initialize = async () => {
-        const currentRun = ++initRun.current;
-        const alive = () => mounted.current && initRun.current === currentRun;
-
-        dispatch({ type: "initStart" });
-        if (!alive()) return;
-        try {
-        const cached = cachedWorkspace();
-        if (cached?.owner === owner) apply(cached);
-        else resetEditor(owner);
-        dispatch({
-            type: "setMessage",
-            message: success("Listo. Pulsa Guardar mapa para conservar tus cambios."),
-        });
-        } catch (e) {
-        if (alive()) {
-            dispatch({ type: "initFail", error: e, message: messageFor(e, "session") });
-        }
-        }
-    };
-
-    const changeSize = (next: MapSize) => {
-        if (!workspace) return false;
-        if (!isValidMapSize(next)) {
-        dispatch({
-            type: "setMessage",
-            message: failure(`El tamaño debe estar entre ${MAP_SIZE_MIN} y ${MAP_SIZE_MAX} px por lado.`),
-        });
-        return false;
-        }
-        if (next.width === size.width && next.height === size.height) return true;
-        const rect = { x: 0, y: 0, width: next.width, height: next.height };
-        if (shapes.some((shape) => !pointsWithinRect(shape.points, rect))) {
-        dispatch({
-            type: "setMessage",
-            message: failure(
-            "No se puede reducir el área: hay figuras fuera del nuevo tamaño. Muévelas o elimínalas primero.",
-            ),
-        });
-        return false;
-        }
-        dirty.current = true;
-        dispatch({
-        type: "patchWorkspace",
-        patch: { ancho: next.width, alto: next.height },
-        message: success(`Tamaño del mapa: ${next.width} × ${next.height} px.`),
-        });
-        onSize(next);
-        return true;
-    };
-
-    const changePreset = (id: string) => {
-        if (id === "custom") {
-        dispatch({ type: "setCustomMode", customMode: true });
-        resetSize(sizeValues(size));
-        return;
-        }
-        const preset = MAP_SIZE_PRESETS.find((item) => item.id === id);
-        if (!preset) return;
-        dispatch({ type: "setCustomMode", customMode: false });
-        if (changeSize({ width: preset.width, height: preset.height })) {
-        resetSize(sizeValues(preset));
-        }
-    };
-
-    const handleSubmitCustomSize = (event: FormEvent<HTMLFormElement>) =>
-        void sizeForm.handleSubmit(({ width, height }) => {
-        const next = { width: Number(width), height: Number(height) };
-        if (changeSize(next)) resetSize(sizeValues(next));
-        })(event);
-
-    useEffect(() => {
-        mounted.current = true;
-        void Promise.resolve().then(initialize);
-        return () => {
-        mounted.current = false;
-        initRun.current += 1;
-        };
-        // Inicializa una sola vez; las recargas manuales usan initialize.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [owner]);
-
-    useEffect(() => {
-        if (!workspace) return;
-        background(
-        workspace.imagenMapa
-            ? `/api/mapas/imagen?path=${encodeURIComponent(workspace.imagenMapa)}`
-            : null,
-        );
-        if (shapes !== lastShapes.current) {
-        dirty.current = true;
-        lastShapes.current = shapes;
-        }
-        try {
-        cacheWorkspace({ ...workspace, shapes });
-        } catch {
-        queueMicrotask(() =>
-            dispatch({
-            type: "setMessage",
-            message: failure(
-                "No se pudo guardar el borrador en este navegador. Guarda el mapa antes de salir.",
-            ),
-            }),
-        );
-        }
-    }, [shapes, workspace, background]);
-
-    useEffect(() => {
-        const warn = (event: BeforeUnloadEvent) => {
-        if (dirty.current) {
-            event.preventDefault();
-            event.returnValue = "";
-        }
-        };
-        window.addEventListener("beforeunload", warn);
-        return () => window.removeEventListener("beforeunload", warn);
-    }, []);
+    const { initialize } = useWorkspaceDraft({
+        owner,
+        shapes,
+        workspace,
+        apply,
+        resetEditor,
+        dispatch,
+        background,
+        dirtyRef: dirty,
+        lastShapesRef: lastShapes,
+    });
 
     const { mutate: saveWorkspaceMutation } = mutations.save;
     const saveMap = useCallback(() => {
@@ -387,13 +269,7 @@ export function useMapControls({
         presetId,
         nameControl: nameForm.control,
         sizeControl: sizeForm.control,
-        maps,
-        hasMapsData: Boolean(mapsQuery.data),
-        hasNextPage: mapsQuery.hasNextPage,
-        isFetchingNextPage: mapsQuery.isFetchingNextPage,
-        listFetching: mapsQuery.isFetching,
-        listErrorMessage,
-        listNeedsLogin,
+        ...savedMaps,
         isSaving: mutations.save.isPending,
         isOpening: mutations.open.isPending,
         isDeleting: mutations.delete.isPending,
@@ -410,7 +286,5 @@ export function useMapControls({
         confirmNew,
         confirmLoad,
         confirmDelete,
-        fetchNextMaps: () => void mapsQuery.fetchNextPage(),
-        refetchMaps: () => void mapsQuery.refetch(),
     };
 }

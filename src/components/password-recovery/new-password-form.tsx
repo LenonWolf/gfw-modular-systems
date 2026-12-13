@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { useState } from "react";
 import { z } from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -25,7 +24,6 @@ const aCampos = (errores: Errors): Errors => {
 export function NewPasswordForm() {
   const hydrated = useHydrated();
   const router = useRouter();
-  const [reiniciar, setReiniciar] = useState(false);
   const form = useForm<
     z.input<typeof nuevaContraseniaSchema>,
     unknown,
@@ -65,7 +63,6 @@ export function NewPasswordForm() {
     },
     onError: (failure) => {
       const detalle = failure instanceof RecoveryFailure ? failure : null;
-      setReiniciar(detalle?.options.reiniciar === true);
       if (detalle?.options.motivo) {
         // el codigo sigue vigente: se señala el campo para corregirlo sin repetir la verificacion
         setError(
@@ -92,6 +89,10 @@ export function NewPasswordForm() {
     },
   });
   const busy = resetMutation.isPending;
+  // derivado del error de la mutación: se limpia solo al volver a enviar
+  const reiniciar =
+    resetMutation.error instanceof RecoveryFailure &&
+    resetMutation.error.options.reiniciar === true;
   const requestError = formState.errors.root?.server?.message;
   const errors: Errors = {};
   const passwordError = formState.errors.contrasenia?.message;
