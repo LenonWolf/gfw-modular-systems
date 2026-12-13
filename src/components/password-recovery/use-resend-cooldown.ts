@@ -9,18 +9,17 @@ export function formatoTiempo(segundos: number) {
 
 export function useResendCooldown(inicial = COOLDOWN_REENVIO_SEGUNDOS) {
     // el código acaba de enviarse al llegar a esta pantalla, por eso la espera empieza completa
-    const [espera, setEspera] = useState(inicial);
-    const [reenviado, setReenviado] = useState(false);
+    // espera y reenviado cambian juntos al reenviar: un solo estado
+    const [{ espera, reenviado }, setCooldown] = useState({ espera: inicial, reenviado: false });
 
     useEffect(() => {
         if (espera <= 0) return;
-        const id = setTimeout(() => setEspera((s) => s - 1), 1000);
+        const id = setTimeout(() => setCooldown((s) => ({ ...s, espera: s.espera - 1 })), 1000);
         return () => clearTimeout(id);
     }, [espera]);
 
     const reiniciarEspera = useCallback(() => {
-        setEspera(inicial);
-        setReenviado(true);
+        setCooldown({ espera: inicial, reenviado: true });
     }, [inicial]);
 
     // el aviso se deriva del estado: los lectores de pantalla solo oyen cuando cambia

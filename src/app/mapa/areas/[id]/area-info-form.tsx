@@ -6,11 +6,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { FaArrowLeft } from "react-icons/fa6";
-import { Button, Input } from "@lenonwolf/scre-design-system";
-import { conservarFocoAlPulsar } from "@/components/ui/submit-button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { StatusMessage } from "@/components/ui/status-message";
-import { failure, messageFor, success } from "@/lib/client/user-messages";
+import { Input } from "@lenonwolf/scre-design-system";
+import { messageFor } from "@/lib/client/user-messages";
 import { prepareAreaImage } from "@/lib/mapas/area-image";
 import {
     AREA_DESCRIPTION_MAX_LENGTH,
@@ -19,6 +16,7 @@ import {
 } from "@/lib/mapas/area-storage";
 import type { AreaRecord } from "@/lib/mapas/types";
 import { areaInfoFormSchema } from "@/lib/validation/mapas";
+import { AreaFormActions } from "./area-form-actions";
 import { AreaImageSection } from "./area-image-section";
 
 export type AreaDetails = Pick<
@@ -179,15 +177,6 @@ export function AreaInfoForm({
     };
 
     const feedbackError = errors.root?.server?.message ?? ui.error;
-    const feedbackMessage = feedbackError
-        ? failure(feedbackError)
-        : ui.status === "saved"
-        ? success(
-            onSave
-                ? "Información guardada."
-                : "Información guardada. Guarda el mapa para confirmar.",
-            )
-        : null;
 
     return (
         <div className="mx-auto max-w-5xl px-5 py-7 sm:px-8 sm:py-10">
@@ -282,41 +271,18 @@ export function AreaInfoForm({
                 {description.length}/{AREA_DESCRIPTION_MAX_LENGTH}
             </p>
 
-            <StatusMessage message={feedbackMessage} className="mt-4">
-                {feedbackError && onReload && (
-                <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => patchUi({ confirmReload: true })}
-                    className="map-feedback-action"
-                >
-                    Recargar área
-                </Button>
-                )}
-            </StatusMessage>
-
-            {onReload && (
-                <ConfirmDialog
-                open={ui.confirmReload}
-                title="¿Recargar el área?"
-                description="Se descartarán los cambios sin guardar y se mostrará la versión guardada del área."
-                confirmLabel="Recargar área"
-                onCancel={() => patchUi({ confirmReload: false })}
-                onConfirm={() => void handleConfirmReload()}
-                />
-            )}
-
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-                <Button
-                type="submit"
-                onMouseDown={conservarFocoAlPulsar}
-                variant="primary"
-                disabled={ui.preparingImage}
-                loading={saving}
-                >
-                Guardar
-                </Button>
-            </div>
+            <AreaFormActions
+                feedbackError={feedbackError}
+                saved={ui.status === "saved"}
+                savesToServer={Boolean(onSave)}
+                canReload={Boolean(onReload)}
+                confirmReload={ui.confirmReload}
+                preparingImage={ui.preparingImage}
+                saving={saving}
+                onAskReload={() => patchUi({ confirmReload: true })}
+                onCancelReload={() => patchUi({ confirmReload: false })}
+                onConfirmReload={() => void handleConfirmReload()}
+            />
             </form>
         </div>
         </div>
